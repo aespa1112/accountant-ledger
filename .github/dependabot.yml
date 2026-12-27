@@ -1,0 +1,15 @@
+# Batch BF：Dependabot 版本更新（maven＋github-actions，每週）。
+# 啟用前提：repo Settings → Code security → Dependabot alerts／
+# security updates 需由 repo 擁有者開啟（本檔只管 version updates）。
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
