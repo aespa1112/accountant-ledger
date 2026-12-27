@@ -274,6 +274,18 @@ PasswordHasher 迭代數條件精簡為 LEDGER_ENV=TEST 單條件
 （與 AuthService 實際等效條件一致，正式 210,000 不變）；
 upload-artifact 升 v7、run-*.sh 加執行權限、傳票 PDF 簽核列
 長帳號名截斷至欄寬；
+BF 批（不升 schema，依賴升級）：Apache POI 5.3.0→6.0.1（官方
+最新穩定版，2026-12-13 發行，最低 Java 17 與本專案一致），
+傳遞依賴對齊（commons-compress 1.28.0、commons-io 2.22.0、
+xmlbeans 5.4.1、commons-collections4 4.6.0，shade 排除補
+commons-codec／SparseBitSet／curvesapi）；log4j-api 與
+log4j-to-jul 2.23.1→2.26.1——2.23.1 受 CVE-2026-49844
+（MapMessage.asJson 非有限浮點序列化，官方 advisory 影響
+[2.13.1,2.25.5)∪[2.26.0,2.26.1)，修補版 2.25.5／2.26.1）
+影響，取 2.26.1 與 POI 6.0.1 log4j-bom 對齊；備
+.github/dependabot.yml（maven＋github-actions 週更）與
+CodeQL workflow，啟用需 repo Settings → Code security
+由擁有者開啟 Dependabot alerts／Code scanning；
 但本系統 **仍不構成** 可交付執業會計師或
 記帳士對外申報使用的完整合規產品。對外申報、報稅仍須經財政部官方平台
 與專業人員覆核。

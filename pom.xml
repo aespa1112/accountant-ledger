@@ -15,7 +15,7 @@
         <javafx.version>21.0.6</javafx.version>
         <sqlite.version>3.49.1.0</sqlite.version>
         <junit.version>5.11.4</junit.version>
-        <poi.version>5.3.0</poi.version>
+        <poi.version>6.0.1</poi.version>
     </properties>
 
     <dependencies>
@@ -60,25 +60,27 @@
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-compress</artifactId>
-            <version>1.26.2</version>
+            <version>1.28.0</version>
         </dependency>
         <dependency>
             <groupId>commons-io</groupId>
             <artifactId>commons-io</artifactId>
-            <!-- POI 5.3.0 的 WorkbookFactory/IOUtils 呼叫 BoundedInputStream.builder()，
-                 該 API 自 commons-io 2.16.0 才有；2.15.1 會在執行期拋 NoSuchMethodError，
-                 故此處不用 2.15.1，改用 2.16.0（SHA1 已與 Maven Central 核對） -->
-            <version>2.16.0</version>
+            <!-- Batch BF：對齊 POI 6.0.1 傳遞依賴 commons-io 2.22.0
+                 （舊註：POI 5.3.0 需 >=2.16.0 的 BoundedInputStream.builder()） -->
+            <version>2.22.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.xmlbeans</groupId>
             <artifactId>xmlbeans</artifactId>
-            <version>5.2.0</version>
+            <version>5.4.1</version>
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-api</artifactId>
-            <version>2.23.1</version>
+            <!-- Batch BF：2.23.1 受 CVE-2026-49844（MapMessage.asJson 非有限浮點
+                 序列化，官方 advisory 影響 [2.13.1,2.25.5)）影響，修補版
+                 2.25.5／2.26.1；取 2.26.1 與 POI 6.0.1 log4j-bom 對齊 -->
+            <version>2.26.1</version>
         </dependency>
         <!-- Batch AT（更正 AS 健檢 P3）：log4j-to-jul 將 log4j-api
              導向專案統一的 java.util.logging，消除 POI 匯出／測試的
@@ -87,12 +89,12 @@
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-to-jul</artifactId>
-            <version>2.23.1</version>
+            <version>2.26.1</version>
         </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-collections4</artifactId>
-            <version>4.4</version>
+            <version>4.6.0</version>
         </dependency>
     </dependencies>
 
@@ -183,6 +185,10 @@
                                             <exclude>commons-io:commons-io</exclude>
                                             <exclude>org.apache.xmlbeans:xmlbeans</exclude>
                                             <exclude>org.apache.logging.log4j:*</exclude>
+                                            <!-- Batch BF：POI 6.0.1 新傳遞依賴 -->
+                                            <exclude>commons-codec:commons-codec</exclude>
+                                            <exclude>com.zaxxer:SparseBitSet</exclude>
+                                            <exclude>com.github.virtuald:curvesapi</exclude>
                                         </excludes>
                                     </artifactSet>
                                     <createDependencyReducedPom>false</createDependencyReducedPom>
@@ -227,6 +233,10 @@
                                             <exclude>commons-io:commons-io</exclude>
                                             <exclude>org.apache.xmlbeans:xmlbeans</exclude>
                                             <exclude>org.apache.logging.log4j:*</exclude>
+                                            <!-- Batch BF：POI 6.0.1 新傳遞依賴 -->
+                                            <exclude>commons-codec:commons-codec</exclude>
+                                            <exclude>com.zaxxer:SparseBitSet</exclude>
+                                            <exclude>com.github.virtuald:curvesapi</exclude>
                                         </excludes>
                                     </artifactSet>
                                     <createDependencyReducedPom>false</createDependencyReducedPom>
@@ -331,6 +341,10 @@
                                             <exclude>commons-io:commons-io</exclude>
                                             <exclude>org.apache.xmlbeans:xmlbeans</exclude>
                                             <exclude>org.apache.logging.log4j:*</exclude>
+                                            <!-- Batch BF：POI 6.0.1 新傳遞依賴 -->
+                                            <exclude>commons-codec:commons-codec</exclude>
+                                            <exclude>com.zaxxer:SparseBitSet</exclude>
+                                            <exclude>com.github.virtuald:curvesapi</exclude>
                                         </excludes>
                                     </artifactSet>
                                     <createDependencyReducedPom>false</createDependencyReducedPom>
@@ -376,6 +390,10 @@
                                             <exclude>commons-io:commons-io</exclude>
                                             <exclude>org.apache.xmlbeans:xmlbeans</exclude>
                                             <exclude>org.apache.logging.log4j:*</exclude>
+                                            <!-- Batch BF：POI 6.0.1 新傳遞依賴 -->
+                                            <exclude>commons-codec:commons-codec</exclude>
+                                            <exclude>com.zaxxer:SparseBitSet</exclude>
+                                            <exclude>com.github.virtuald:curvesapi</exclude>
                                         </excludes>
                                     </artifactSet>
                                     <createDependencyReducedPom>false</createDependencyReducedPom>
