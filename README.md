@@ -286,6 +286,12 @@ log4j-to-jul 2.23.1→2.26.1——2.23.1 受 CVE-2026-49844
 .github/dependabot.yml（maven＋github-actions 週更）與
 CodeQL workflow，啟用需 repo Settings → Code security
 由擁有者開啟 Dependabot alerts／Code scanning；
+BG 批（不升 schema）：Dependabot 忽略 org.openjfx major 更新
+（JavaFX 維持 21 LTS 至 2028-09，27 需 JDK 25+，專案 Java 17；
+minor/patch 仍收）；既有帳套開庫補齊缺失的 AG 預設鍵
+（附件 WARN 收款／付款、備份排程 24h／保留 14），僅補鍵不存在者，
+已設定值不覆寫（含 CHECKER 明確關閉），冪等並寫
+DEFAULTS_BACKFILL audit，CHECKER 權限與排程 session 規則不變；
 但本系統 **仍不構成** 可交付執業會計師或
 記帳士對外申報使用的完整合規產品。對外申報、報稅仍須經財政部官方平台
 與專業人員覆核。
