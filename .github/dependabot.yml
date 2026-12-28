@@ -8,6 +8,12 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # BG 批：JavaFX 維持 21 LTS（支援至 2028-09）；27 需 JDK 25+，
+    # 專案為 Java 17，故忽略 org.openjfx 的 major 更新，
+    # minor/patch 仍收。升 JDK 時移除本 ignore。
+    ignore:
+      - dependency-name: "org.openjfx:*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -38,9 +38,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>全新帳套（DbManager.migrateSchema 的 !tablesExist 路徑）初始化即
  * 寫入明確 system_meta 預設：附件規則 WARN＋收款／付款傳票＋門檻 0、
- * 備份排程啟用＋間隔 24 小時＋保留 14 份。既有帳套（現行版本重開與
- * 舊版升級路徑皆同）完全不寫入，未設定者維持舊預設回傳（附件規則
- * 未啟用、排程停用），須由 CHECKER 自行啟用；CHECKER 改設定權限與
+ * 備份排程啟用＋間隔 24 小時＋保留 14 份。既有帳套原不寫入，
+ * BG 批起開庫補齊缺失鍵（AG03/AG04 斷言已依 BG 政策更新）；
+ * CHECKER 改設定權限與
  * 職責分離不變，排程仍僅 CHECKER 登入時執行。</p>
  */
 public class BatchAgTest {
@@ -172,37 +172,26 @@ public class BatchAgTest {
     }
 
     @Test
-    @DisplayName("AG03: 既有帳套（現行版本重開）不自動啟用，維持舊預設回傳與舊過帳行為")
-    void testAG03_ExistingDatabaseKeepsOldDefaults() throws Exception {
+    @DisplayName("AG03/BG: 既有帳套（現行版本重開）補齊缺失預設鍵並啟用")
+    void testAG03_ExistingDatabaseBackfillsDefaults() throws Exception {
         deleteAgMetaKeys();
         reopenDatabase();
 
-        for (String key : AG_META_KEYS) {
-            assertNull(metaValue(key), "既有帳套重開不得寫入 " + key);
-        }
+        assertEquals("WARN", metaValue("attachment_rule_mode"));
+        assertEquals("收款傳票,付款傳票", metaValue("attachment_rule_types"));
+        assertEquals("true", metaValue("backup_schedule_enabled"));
         VoucherService.AttachmentRule rule = voucherService.getAttachmentRule();
-        assertEquals("WARN", rule.mode());
-        assertTrue(rule.types().isEmpty(), "既有帳套附件規則維持未啟用");
-        assertEquals(0L, rule.thresholdMinor());
+        assertEquals(List.of("收款傳票", "付款傳票"), rule.types());
+        assertTrue(backupService.getScheduleSettings().enabled());
 
-        BackupService.BackupScheduleSettings settings = backupService.getScheduleSettings();
-        assertFalse(settings.enabled(), "既有帳套排程維持停用");
-        assertEquals(24, settings.intervalHours());
-        assertEquals(14, settings.retentionCount());
-        var result = backupService.runScheduledBackupIfDue(
-                Paths.get(TEST_DB_PATH), Paths.get("target/test-batch-ag"),
-                "Bob", LocalDateTime.now());
-        assertEquals(BackupService.ScheduledBackupStatus.DISABLED, result.status());
-
-        // 舊行為：收款傳票無附件、無理由亦可過帳
+        // 補啟用後收款無附件無理由拒絕過帳（同全新帳套行為）
         Voucher receipt = draft(VoucherKind.RECEIPT);
-        voucherService.post(receipt.id(), "Bob");
-        assertTrue(voucherDao.findById(receipt.id()).orElseThrow().isPosted());
+        assertThrows(BusinessException.class, () -> voucherService.post(receipt.id(), "Bob"));
     }
 
     @Test
-    @DisplayName("AG04: 既有帳套升級路徑（v15→v17）不寫入 AG 預設，維持舊預設回傳")
-    void testAG04_UpgradePathDoesNotSeedDefaults() throws SQLException {
+    @DisplayName("AG04/BG: 既有帳套升級路徑（v15→v17）補齊缺失預設鍵")
+    void testAG04_UpgradePathBackfillsDefaults() throws SQLException {
         deleteAgMetaKeys();
         try (Connection conn = DbManager.get(); Statement st = conn.createStatement()) {
             st.executeUpdate("UPDATE system_meta SET meta_value = '15' "
@@ -214,11 +203,11 @@ public class BatchAgTest {
         try (Connection conn = DbManager.get()) {
             assertEquals(17, DbManager.getSchemaVersion(conn), "升級應完成至 v17");
         }
-        for (String key : AG_META_KEYS) {
-            assertNull(metaValue(key), "升級路徑不得寫入 " + key);
-        }
-        assertTrue(voucherService.getAttachmentRule().types().isEmpty());
-        assertFalse(backupService.getScheduleSettings().enabled());
+        assertEquals("WARN", metaValue("attachment_rule_mode"));
+        assertEquals("true", metaValue("backup_schedule_enabled"));
+        assertEquals(List.of("收款傳票", "付款傳票"),
+                voucherService.getAttachmentRule().types());
+        assertTrue(backupService.getScheduleSettings().enabled());
     }
 
     @Test

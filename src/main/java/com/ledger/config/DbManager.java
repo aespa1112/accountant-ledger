@@ -1143,8 +1143,7 @@ public final class DbManager {
             // v9／v10／v11／v12／v13／v14／v15／v16／v17 新表／新欄位／種子資料與 7a 節收納的服務層建表）
             initFullSchema(conn);
             // AG 批：全新帳套預設啟用必要附件規則與備份排程（寫入明確
-            // system_meta 值）；既有帳套走下方升級／現行版本路徑、完全
-            // 不寫入，維持未設定時的舊預設回傳，須由 CHECKER 自行啟用。
+            // system_meta 值）；既有帳套走下方路徑，BG 批補齊缺失鍵。
             seedNewDatabaseDefaults(conn);
             // v7 結構（更正歷程表；destruction_log／voucher_attachments 由各服務
             // ensureTable 建立時即含 v7 欄位與 UNIQUE 索引）。schema.sql 既已
@@ -1252,6 +1251,9 @@ public final class DbManager {
                 // 寫入 system_meta（在交易內，若遷移拋出例外，版本號隨事務 100% 回滾）
                 setSchemaVersion(conn, CURRENT_SCHEMA_VERSION);
                 recordMigrationAudit(conn, version, CURRENT_SCHEMA_VERSION);
+                // BG 批：既有帳套補齊缺失的 AG 預設鍵（交易內，見
+                // backfillExistingDefaults；不覆寫已設定值）。
+                backfillExistingDefaults(conn);
                 verifyAndRepairSchemaIntegrity(conn);
                 conn.commit();
             } catch (Exception e) {
@@ -1274,6 +1276,9 @@ public final class DbManager {
             // LEDGER／VOUCHER 的部分升級帳套，開庫時冪等補齊表重建
             // （已是 v17 結構時僅唯讀檢查、不改寫資料）。
             migrateToV17(conn);
+            // BG 批：現行版本既有帳套開庫時補齊缺失的 AG 預設鍵
+            // （冪等；鍵存在即不動，含 CHECKER 明確關閉）。
+            backfillExistingDefaults(conn);
         }
     }
 
@@ -1454,9 +1459,8 @@ public final class DbManager {
      *       登入時執行，不開 session 後門，見
      *       {@code BackupService.getScheduleSettings}）。</li>
      * </ul>
-     * 既有帳套不經本方法、完全不寫入：未設定者維持舊預設回傳（附件
-     * 規則種類為空未啟用、排程停用），須由 CHECKER 自行啟用，不自動
-     * 改變既有帳套行為。以 {@code INSERT OR IGNORE} 寫入為冪等，且不
+     * 既有帳套不經本方法；BG 批起由 {@link #backfillExistingDefaults}
+     * 於開庫時補齊缺失鍵（已設定值不覆寫，含明確關閉）。以 {@code INSERT OR IGNORE} 寫入為冪等，且不
      * 覆寫 schema.sql 或其他初始化步驟可能已種入的同鍵值。不升 schema
      * 版本（僅 system_meta 資料列）。
      *
@@ -1469,14 +1473,96 @@ public final class DbManager {
      * 未填前過帳一律拒絕。此測試種子為揭露的測試相容措施，非正式
      * 預設值。</p>
      */
+    /** AG 預設鍵值（全新帳套種子與 BG 既有帳套補啟用共用）。 */
+    private static final String[][] AG_DEFAULTS = {
+            {"attachment_rule_mode", "WARN"},
+            {"attachment_rule_types", "收款傳票,付款傳票"},
+            {"attachment_rule_threshold_minor", "0"},
+            {"backup_schedule_enabled", "true"},
+            {"backup_schedule_interval_hours", "24"},
+            {"backup_retention_count", "14"}};
+
+    /**
+     * BG 批：既有帳套預設補啟用。開庫（現行版本重開與升級路徑皆同，
+     * 見 {@link #migrateSchema}）時僅補「缺失」的 AG 預設鍵：以
+     * {@code INSERT OR IGNORE} 寫入，鍵不存在才補；鍵已存在一律不動，
+     * 含 CHECKER 明確關閉（排程 {@code false}、附件種類清空等）與自訂
+     * 門檻／間隔／保留數，故辨識「缺失 vs 明確關閉」即以鍵存在與否
+     * 為準。冪等：補齊後再開庫插入 0 列、不重複寫 audit；有實際補入
+     * 時寫一筆 {@code DEFAULTS_BACKFILL} audit（operator 為目前登入者，
+     * 未登入為 SYSTEM，雜湊鏈格式同 {@link #recordMigrationAudit}）。
+     * 本方法不經 session／角色檢查：屬開庫遷移層行為（同 schema 遷移），
+     * 不放寬 CHECKER 改設定權限，排程仍僅 CHECKER 登入時執行。
+     * 不升 schema 版本（僅 system_meta 資料列）。
+     */
+    private static void backfillExistingDefaults(Connection conn) throws SQLException {
+        ensureSystemTables(conn);
+        // 先唯讀查既有鍵：無缺鍵時完全不寫入，避免每次開庫都取寫入鎖
+        // （他連線交易中開庫會 SQLITE_BUSY，BG 批全套實測）。
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT meta_key FROM system_meta")) {
+            while (rs.next()) {
+                existing.add(rs.getString(1));
+            }
+        }
+        java.util.List<String> inserted = new java.util.ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT OR IGNORE INTO system_meta (meta_key, meta_value) VALUES (?, ?)")) {
+            for (String[] kv : AG_DEFAULTS) {
+                if (existing.contains(kv[0])) {
+                    continue;
+                }
+                ps.setString(1, kv[0]);
+                ps.setString(2, kv[1]);
+                if (ps.executeUpdate() > 0) {
+                    inserted.add(kv[0]);
+                }
+            }
+        }
+        if (!inserted.isEmpty() && tableExists(conn, "audit_log")) {
+            ensureAuditHashColumns(conn);
+            String operator = SessionContext.getUser();
+            if (operator == null || operator.isBlank()) {
+                operator = "SYSTEM";
+            }
+            String createdAt = LocalDateTime.now()
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            String prevHash = "GENESIS";
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery(
+                         "SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1")) {
+                if (rs.next()) {
+                    String h = rs.getString(1);
+                    if (h != null && !h.isBlank()) {
+                        prevHash = h;
+                    }
+                }
+            }
+            String newData = String.join(",", inserted);
+            String hash = computeAuditHash(prevHash, "DEFAULTS_BACKFILL", "system_meta",
+                    0L, operator, "", newData, createdAt);
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO audit_log (action, target, record_id, operator, old_data, "
+                            + "new_data, created_at, prev_hash, hash) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, "DEFAULTS_BACKFILL");
+                ps.setString(2, "system_meta");
+                ps.setLong(3, 0L);
+                ps.setString(4, operator);
+                ps.setString(5, "");
+                ps.setString(6, newData);
+                ps.setString(7, createdAt);
+                ps.setString(8, prevHash);
+                ps.setString(9, hash);
+                ps.executeUpdate();
+            }
+        }
+    }
+
     private static void seedNewDatabaseDefaults(Connection conn) throws SQLException {
-        java.util.List<String[]> defaultList = new java.util.ArrayList<>(java.util.List.of(
-                new String[]{"attachment_rule_mode", "WARN"},
-                new String[]{"attachment_rule_types", "收款傳票,付款傳票"},
-                new String[]{"attachment_rule_threshold_minor", "0"},
-                new String[]{"backup_schedule_enabled", "true"},
-                new String[]{"backup_schedule_interval_hours", "24"},
-                new String[]{"backup_retention_count", "14"}));
+        java.util.List<String[]> defaultList = new java.util.ArrayList<>(
+                java.util.List.of(AG_DEFAULTS));
         if (SessionContext.isTestMode()) {
             // AJ 批測試相容種子（揭露見上方 javadoc）：正式環境不種入。
             defaultList.add(new String[]{"company_name", "測試公司（TEST）"});
