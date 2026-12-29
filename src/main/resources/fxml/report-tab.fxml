@@ -43,6 +43,7 @@
         <Button text="損益表比較期 Excel" onAction="#onExportIncomeStatementComparisonXlsx" styleClass="button-success"/>
         <Button text="權益變動表比較期 Excel" onAction="#onExportEquityChangesComparisonXlsx" styleClass="button-success"/>
         <Button text="現金流量表比較期 Excel" onAction="#onExportCashFlowComparisonXlsx" styleClass="button-success"/>
+        <Button text="總分類帳比較期 Excel" onAction="#onExportGeneralLedgerComparisonXlsx" styleClass="button-success"/>
     </FlowPane>
     <FlowPane hgap="10" vgap="8" alignment="CENTER_LEFT">
         <Label text="比較期 CSV 匯出:"/>
@@ -51,6 +52,7 @@
         <Button text="損益表比較期 CSV" onAction="#onExportIncomeStatementComparisonCsv" styleClass="button-success"/>
         <Button text="權益變動表比較期 CSV" onAction="#onExportEquityChangesComparisonCsv" styleClass="button-success"/>
         <Button text="現金流量表比較期 CSV" onAction="#onExportCashFlowComparisonCsv" styleClass="button-success"/>
+        <Button text="總分類帳比較期 CSV" onAction="#onExportGeneralLedgerComparisonCsv" styleClass="button-success"/>
     </FlowPane>
 
     <TabPane VBox.vgrow="ALWAYS" tabClosingPolicy="UNAVAILABLE">

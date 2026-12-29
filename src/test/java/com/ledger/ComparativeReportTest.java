@@ -266,4 +266,47 @@ public class ComparativeReportTest {
         assertTrue(bsLine.contains("12000.00") && bsLine.contains("5000.00"),
                 "資負表現金列須含本期 12,000.00 與上期 5,000.00，實際: " + bsLine);
     }
+
+    @Test
+    @DisplayName("CMP-07: 總分類帳比較期彙總（BI）——現金期初／借貸合計／期末本期上期正確")
+    void testCmp07_GeneralLedgerComparison() throws SQLException {
+        long cashId = accountDao.findByCode("1101").orElseThrow().id();
+        ReportService.ComparativeGeneralLedgerRow row = reportService.getGeneralLedgerComparison(
+                cashId, "2026-11-01", "2026-11-30", "2026-10-01", "2026-10-31");
+        assertEquals(500_000L, row.openingMinor(), "本期期初＝上期期末 5,000.00");
+        assertEquals(1_000_000L, row.totalDebitMinor());
+        assertEquals(300_000L, row.totalCreditMinor());
+        assertEquals(1_200_000L, row.closingMinor());
+        assertEquals(0L, row.priorOpeningMinor());
+        assertEquals(500_000L, row.priorTotalDebitMinor());
+        assertEquals(0L, row.priorTotalCreditMinor());
+        assertEquals(500_000L, row.priorClosingMinor());
+        assertEquals(700_000L, row.closingChangeMinor());
+    }
+
+    @Test
+    @DisplayName("CMP-08: 總分類帳比較期 CSV／xlsx 欄位一致且無公式儲存格（BI）")
+    void testCmp08_GeneralLedgerComparisonExports() throws Exception {
+        long cashId = accountDao.findByCode("1101").orElseThrow().id();
+        Path csv = tempDir.resolve("gl-comparison.csv");
+        reportService.exportGeneralLedgerComparisonCsv(cashId, "現金",
+                "2026-11-01", "2026-11-30", "2026-10-01", "2026-10-31", csv);
+        String content = Files.readString(csv);
+        assertTrue(content.contains("項目,本期金額,上期金額,增減"));
+        assertTrue(content.contains("期末餘額") && content.contains("12000.00")
+                && content.contains("5000.00") && content.contains("7000.00"), content);
+
+        Path xlsx = tempDir.resolve("gl-comparison.xlsx");
+        reportService.exportGeneralLedgerComparisonXlsx(cashId, "現金",
+                "2026-11-01", "2026-11-30", "2026-10-01", "2026-10-31", xlsx);
+        try (InputStream in = Files.newInputStream(xlsx);
+             Workbook wb = WorkbookFactory.create(in)) {
+            Sheet sheet = wb.getSheetAt(0);
+            for (Row r : sheet) {
+                for (Cell cell : r) {
+                    assertNotEquals(CellType.FORMULA, cell.getCellType(), "不得出現公式儲存格");
+                }
+            }
+        }
+    }
 }
