@@ -508,7 +508,7 @@ host.showError("匯出失敗", e.getMessage());
     // 比較期區間：由上方「比較期（上期）」DatePicker 明確指定，預設為本期
     // 區間往前推一年（去年同期）。資產負債表為時點報表，僅用截止日
     // （本期截止日＝查詢結束日，上期截止日＝比較期結束日）。
-    // 總分類帳為逐筆明細，不做比較期欄位，故無比較期版本。
+    // 總分類帳比較期（Batch BI）為單科目彙總對照，逐筆明細不跨期對照。
     // ------------------------------------------------------------------
 
     /** 供新匯出按鈕共用的 xlsx 匯出流程（檔名、標題、成功訊息由呼叫端指定）。 */
@@ -658,10 +658,29 @@ host.showError("匯出失敗", e.getMessage());
                 target -> reportService.exportCashFlowComparisonXlsx(start, end, priorStart, priorEnd, target));
     }
 
+    @FXML
+    public void onExportGeneralLedgerComparisonXlsx() {
+        Account glAcc = glAccountCombo.getValue();
+        if (glAcc == null) {
+            host.showWarn("提示", "請先在總分類帳分頁選取科目");
+            return;
+        }
+        if (!requirePriorRange()) return;
+        String start = currentStart();
+        String end = currentEnd();
+        String priorStart = pickerDate(priorStartDatePicker);
+        String priorEnd = pickerDate(priorEndDatePicker);
+        exportXlsx("匯出總分類帳比較期 Excel",
+                "General_Ledger_Comparison_" + glAcc.code() + "_" + LocalDate.now() + ".xlsx",
+                "總分類帳比較期（" + glAcc.code() + " " + glAcc.name() + "）",
+                target -> reportService.exportGeneralLedgerComparisonXlsx(
+                        glAcc.id(), glAcc.name(), start, end, priorStart, priorEnd, target));
+    }
+
     // ------------------------------------------------------------------
     // D5：其餘五份報表與五份比較期報表的 CSV 匯出按鈕（試算表單期 CSV
     // 原已有）。CSV service 方法皆已存在，沿用既有匯出邏輯與公式注入
-    // 防護（escapeCsv 含去前導空白檢查）；總分類帳無比較期版本。
+    // 防護（escapeCsv 含去前導空白檢查）；總分類帳比較期為彙總對照（BI）。
     // ------------------------------------------------------------------
 
     /** 供 CSV 匯出按鈕共用的匯出流程（與 exportXlsx 同模式）。 */
@@ -726,6 +745,25 @@ host.showError("匯出失敗", e.getMessage());
                 "General_Ledger_" + glAcc.code() + "_" + LocalDate.now() + ".csv",
                 "總分類帳（" + glAcc.code() + " " + glAcc.name() + "）",
                 target -> reportService.exportGeneralLedgerCsv(glAcc.id(), glAcc.name(), start, end, target));
+    }
+
+    @FXML
+    public void onExportGeneralLedgerComparisonCsv() {
+        Account glAcc = glAccountCombo.getValue();
+        if (glAcc == null) {
+            host.showWarn("提示", "請先在總分類帳分頁選取科目");
+            return;
+        }
+        if (!requirePriorRange()) return;
+        String start = currentStart();
+        String end = currentEnd();
+        String priorStart = pickerDate(priorStartDatePicker);
+        String priorEnd = pickerDate(priorEndDatePicker);
+        exportCsv("匯出總分類帳比較期 CSV",
+                "General_Ledger_Comparison_" + glAcc.code() + "_" + LocalDate.now() + ".csv",
+                "總分類帳比較期（" + glAcc.code() + " " + glAcc.name() + "）",
+                target -> reportService.exportGeneralLedgerComparisonCsv(
+                        glAcc.id(), glAcc.name(), start, end, priorStart, priorEnd, target));
     }
 
     @FXML

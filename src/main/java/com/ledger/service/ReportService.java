@@ -304,7 +304,7 @@ public class ReportService {
     //
     // 本期與上期各自以既有查詢取得後，依科目代號合併：本期有的列在前（維持
     // 本期順序），僅上期有的列補在後（依代號排序）。金額皆為分；上期無該科目
-    // 時上期金額為 0。總分類帳為逐筆明細，不做比較期欄位。
+    // 時上期金額為 0。總分類帳比較期（Batch BI）為單科目彙總對照，見下。
     // ------------------------------------------------------------------
 
     /** 比較期報表列：本期金額＋上期金額（皆為分）。 */
@@ -380,6 +380,98 @@ public class ReportService {
                     item.totalDebitMinor(), item.totalCreditMinor(), item.netMinor()));
         }
         return rows;
+    }
+
+    /**
+     * 總分類帳比較期彙總列（Batch BI）：單一科目本期與上期各自的
+     * 期初餘額、期間借方合計、期間貸方合計、期末餘額（皆為分，
+     * 餘額以科目正常方向表示，與總分類帳累積餘額口徑一致）。
+     * 逐筆明細不做跨期對照（傳票無一對一對應），比較期提供彙總層級。
+     */
+    public record ComparativeGeneralLedgerRow(
+            long openingMinor, long totalDebitMinor, long totalCreditMinor, long closingMinor,
+            long priorOpeningMinor, long priorTotalDebitMinor, long priorTotalCreditMinor,
+            long priorClosingMinor) {
+        /** 期末餘額增減（本期期末－上期期末，分）。 */
+        public long closingChangeMinor() {
+            return closingMinor - priorClosingMinor;
+        }
+    }
+
+    private static long[] summarizeGeneralLedger(List<GeneralLedgerItem> items) {
+        long opening = 0;
+        long debit = 0;
+        long credit = 0;
+        long closing = 0;
+        for (GeneralLedgerItem item : items) {
+            if ("期初餘額".equals(item.summary()) && item.lineNo() == 0) {
+                opening = item.balanceMinor();
+                closing = item.balanceMinor();
+                continue;
+            }
+            debit += item.debitMinor();
+            credit += item.creditMinor();
+            closing = item.balanceMinor();
+        }
+        return new long[]{opening, debit, credit, closing};
+    }
+
+    /** 總分類帳比較期（單科目彙總；僅計已過帳分錄，與總分類帳同口徑）。 */
+    public ComparativeGeneralLedgerRow getGeneralLedgerComparison(
+            long accountId, String startDate, String endDate,
+            String priorStartDate, String priorEndDate) {
+        long[] current = summarizeGeneralLedger(getGeneralLedger(accountId, startDate, endDate));
+        long[] prior = summarizeGeneralLedger(getGeneralLedger(accountId, priorStartDate, priorEndDate));
+        return new ComparativeGeneralLedgerRow(
+                current[0], current[1], current[2], current[3],
+                prior[0], prior[1], prior[2], prior[3]);
+    }
+
+    /** 總分類帳比較期 CSV 匯出。欄位：項目／本期金額／上期金額／增減。 */
+    public void exportGeneralLedgerComparisonCsv(
+            long accountId, String accountName, String startDate, String endDate,
+            String priorStartDate, String priorEndDate, Path targetFile) throws IOException {
+        ComparativeGeneralLedgerRow row = getGeneralLedgerComparison(
+                accountId, startDate, endDate, priorStartDate, priorEndDate);
+        String[][] lines = generalLedgerComparisonLines(row);
+        try (BufferedWriter writer = Files.newBufferedWriter(targetFile, StandardCharsets.UTF_8)) {
+            writer.write('\ufeff');
+            writer.write(String.format("總分類帳比較期 - %s\n", escapeCsv(accountName)));
+            writer.write("項目,本期金額,上期金額,增減\n");
+            for (String[] line : lines) {
+                writer.write(String.format("%s,%s,%s,%s\n",
+                        escapeCsv(line[0]),
+                        formatMoneyCsv(Long.parseLong(line[1])),
+                        formatMoneyCsv(Long.parseLong(line[2])),
+                        formatMoneyCsv(Long.parseLong(line[1]) - Long.parseLong(line[2]))));
+            }
+            appendNotesSection(writer, fiscalYearOf(endDate), false);
+        }
+    }
+
+    /** 總分類帳比較期 Excel 匯出。欄位與 CSV 版完全相同。 */
+    public void exportGeneralLedgerComparisonXlsx(
+            long accountId, String accountName, String startDate, String endDate,
+            String priorStartDate, String priorEndDate, Path targetFile) throws IOException {
+        ComparativeGeneralLedgerRow row = getGeneralLedgerComparison(
+                accountId, startDate, endDate, priorStartDate, priorEndDate);
+        List<Object[]> xlsxRows = new ArrayList<>();
+        for (String[] line : generalLedgerComparisonLines(row)) {
+            long current = Long.parseLong(line[1]);
+            long prior = Long.parseLong(line[2]);
+            xlsxRows.add(new Object[]{line[0], current, prior, current - prior});
+        }
+        writeXlsx(targetFile, "總分類帳比較期", "總分類帳比較期 - " + accountName,
+                new String[]{"項目", "本期金額", "上期金額", "增減"},
+                xlsxRows, fiscalYearOf(endDate));
+    }
+
+    private static String[][] generalLedgerComparisonLines(ComparativeGeneralLedgerRow row) {
+        return new String[][]{
+                {"期初餘額", String.valueOf(row.openingMinor()), String.valueOf(row.priorOpeningMinor())},
+                {"本期借方合計", String.valueOf(row.totalDebitMinor()), String.valueOf(row.priorTotalDebitMinor())},
+                {"本期貸方合計", String.valueOf(row.totalCreditMinor()), String.valueOf(row.priorTotalCreditMinor())},
+                {"期末餘額", String.valueOf(row.closingMinor()), String.valueOf(row.priorClosingMinor())}};
     }
 
     /** 資產負債表比較期（本期截止日與上期截止日）。 */
