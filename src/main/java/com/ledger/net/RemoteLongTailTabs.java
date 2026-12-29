@@ -276,7 +276,7 @@ final class RemoteLongTailTabs {
 
     private VBox taxTab() {
         Form form = new Form()
-                .combo("kind", "匯出種類", "VAT401_CSV", "VAT401_TETU", "WH_CSV",
+                .combo("kind", "匯出種類", "VAT401_CSV", "VAT401_TETU", "VAT401_BAN", "WH_CSV",
                         "WH_FIXED", "WH_OFFICIAL", "CIT_CSV", "CIT_OFFICIAL")
                 .field("gui", "統一編號", "")
                 .field("company", "公司名稱", "")

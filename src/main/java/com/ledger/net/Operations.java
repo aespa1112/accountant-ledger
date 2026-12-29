@@ -22,6 +22,7 @@ import com.ledger.service.SignatureImageService;
 import com.ledger.service.TaxExportAssemblyService;
 import com.ledger.service.TaxExportService;
 import com.ledger.service.Vat401TetUExportService;
+import com.ledger.service.VatBanTxtExportService;
 import com.ledger.service.VoucherService;
 import com.ledger.service.WithholdingOfficialExportService;
 import com.ledger.service.YearEndClosingService;
@@ -147,6 +148,7 @@ public final class Operations {
     private final TaxExportAssemblyService taxAssembly = new TaxExportAssemblyService();
     private final TaxExportService taxExport = new TaxExportService();
     private final Vat401TetUExportService vatTetU = new Vat401TetUExportService();
+    private final VatBanTxtExportService vatBan = new VatBanTxtExportService();
     private final WithholdingOfficialExportService whOfficial = new WithholdingOfficialExportService();
     private final CitOfficialExportService citOfficial = new CitOfficialExportService();
     private final Map<String, Upload> uploads = new ConcurrentHashMap<>();
@@ -691,6 +693,13 @@ public final class Operations {
                         vatTetU.parseSupplementalText(req.getString(F_SUPPLEMENT)));
                 yield List.of(new ExportFile(Vat401TetUExportService.fileName(gui), utf8(content)));
             }
+            case "VAT401_BAN" -> {
+                var data = taxAssembly.assembleVat401(gui, company, year,
+                        (int) req.getLongOr(F_PERIOD, 0));
+                String content = vatBan.exportBanTxt(data,
+                        vatBan.parseSupplementalText(req.getString(F_SUPPLEMENT)));
+                yield List.of(new ExportFile(VatBanTxtExportService.fileName(gui), utf8(content)));
+            }
             case "WH_CSV", "WH_FIXED", "WH_OFFICIAL" -> {
                 var rows = taxAssembly.assembleWithholding(gui, company,
                         req.getString(F_ROWS_TEXT));
@@ -728,7 +737,7 @@ public final class Operations {
                 yield files;
             }
             default -> throw new BusinessException("未知稅務匯出種類: " + kind
-                    + "（VAT401_CSV/VAT401_TETU/WH_CSV/WH_FIXED/WH_OFFICIAL/CIT_CSV/CIT_OFFICIAL）");
+                    + "（VAT401_CSV/VAT401_TETU/VAT401_BAN/WH_CSV/WH_FIXED/WH_OFFICIAL/CIT_CSV/CIT_OFFICIAL）");
         };
     }
 

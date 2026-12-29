@@ -17,6 +17,7 @@ import com.ledger.service.TaxExportAssemblyService;
 import com.ledger.service.TaxExportService;
 import com.ledger.service.CitOfficialExportService;
 import com.ledger.service.Vat401TetUExportService;
+import com.ledger.service.VatBanTxtExportService;
 import com.ledger.service.WithholdingOfficialExportService;
 import com.ledger.service.VoucherService;
 import com.ledger.util.MoneyUtil;
@@ -116,6 +117,8 @@ public class ReportTabController {
 @FXML private TextArea whRowsArea;
 /** 401 TET_U 人工補充輸入（S 批）：分列與身分欄，鍵=值逐行，不存 DB。 */
 @FXML private TextArea tetuSupplementArea;
+/** BAN.TXT 逐筆人工補充輸入（BH 批）：表頭鍵＋逐筆 8 欄，不存 DB。 */
+@FXML private TextArea banSupplementArea;
 /** 扣繳官方分隔符號格式人工補充輸入（T 批）：證號別／地址／申報欄，鍵=值逐行，不存 DB。 */
 @FXML private TextArea whOfficialSupplementArea;
 /** 營所稅官方媒體檔案人工補充輸入（U／V／W／X／Y 批）：基本資料／調整／明細欄，鍵=值逐行，不存 DB。 */
@@ -130,6 +133,7 @@ private ReportNoteService noteService;
 private TaxExportService taxExportService;
 private TaxExportAssemblyService taxAssemblyService;
 private Vat401TetUExportService tetuExportService;
+private VatBanTxtExportService banExportService;
 private WithholdingOfficialExportService withholdingOfficialExportService;
 private CitOfficialExportService citOfficialExportService;
 /** 版本歷史列對應的附註版本（與 noteHistoryList 逐列對齊）。 */
@@ -149,6 +153,7 @@ noteService = new ReportNoteService();
 taxExportService = new TaxExportService();
 taxAssemblyService = new TaxExportAssemblyService();
 tetuExportService = new Vat401TetUExportService();
+banExportService = new VatBanTxtExportService();
 withholdingOfficialExportService = new WithholdingOfficialExportService();
 citOfficialExportService = new CitOfficialExportService();
 initReportColumns();
@@ -788,7 +793,8 @@ host.showError("匯出失敗", e.getMessage());
     // TET_U 匯出（S 批，附件六 112 欄；分列與身分欄人工補充輸入，
     // 勾稽不一致整批拒絕）；自訂 CSV／固定格式與扣繳／營所稅維持
     // 未對照。皆僅供內部試算（INTERNAL_ESTIMATE_ONLY），非申報本身，
-    // BAN.TXT 與檢核程式前端審核不在範圍。匯出權限沿用本分頁既有
+    // BAN.TXT 逐筆匯出（BH 批，附件五 81 字元；逐筆人工輸入、
+    // 與 401 帳上合計勾稽拒絕）；檢核程式前端審核不在範圍。匯出權限沿用本分頁既有
     // 匯出按鈕慣例：無角色限制（不自創權限模型）。申報人個資僅
     // 匯出時輸入，不存 DB、不寫 log。JavaFX 視覺未驗證（靜態接線
     // 測試涵蓋 fx:id／handler）。
@@ -925,6 +931,39 @@ host.showError("匯出失敗", e.getMessage());
         } catch (Exception e) {
             taxExportResultLabel.setText("匯出失敗：" + e.getMessage());
             host.showError("401 TET_U 匯出失敗", e.getMessage());
+        }
+    }
+
+
+    /**
+     * 進銷項資料檔 BAN.TXT 匯出（BH 批）：逐筆資料由下方文字區人工輸入
+     * （表頭鍵＋逐筆 8 欄，見 VatBanTxtExportService.parseSupplementalText），
+     * 與 401 帳上合計勾稽不一致整批拒絕。檔名預設統編.TXT。
+     */
+    @FXML
+    public void onExportVatBanTxt() {
+        try {
+            int rocYear = parseIntField(vatRocYearField, "401 申報民國年");
+            int period = vatPeriodCombo.getSelectionModel().getSelectedIndex() + 1;
+            var data = taxAssemblyService.assembleVat401(
+                    taxGuiField.getText(), taxCompanyField.getText(), rocYear, period);
+            var supplement = banExportService.parseSupplementalText(banSupplementArea.getText());
+            banExportService.exportBanTxt(data, supplement);
+            String summary = "BAN.TXT 民國" + rocYear + "年第" + period + "期：逐筆 "
+                    + supplement.records().size() + " 筆、銷售額 "
+                    + MoneyUtil.format(data.salesMinor()) + "、銷項稅額 "
+                    + MoneyUtil.format(data.outputVatMinor()) + "、可扣抵進項 "
+                    + MoneyUtil.format(data.deductibleInputVatMinor()) + "（元）"
+                    + (data.warnings().isEmpty() ? ""
+                            : "；⚠ " + String.join("；⚠ ", data.warnings()));
+            exportTaxFile("匯出進銷項資料檔 BAN.TXT",
+                    VatBanTxtExportService.fileName(data.gui()),
+                    "BAN.TXT 檔案 (*.TXT)", "*.TXT", summary,
+                    target -> banExportService.exportBanTxtToFile(data, supplement, target),
+                    VatBanTxtExportService.BAN_POSITIONING);
+        } catch (Exception e) {
+            taxExportResultLabel.setText("匯出失敗：" + e.getMessage());
+            host.showError("BAN.TXT 匯出失敗", e.getMessage());
         }
     }
 
