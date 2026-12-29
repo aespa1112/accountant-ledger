@@ -21,6 +21,11 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+      - name: Heal and check launch scripts
+        run: |
+          set -euo pipefail
+          chmod +x run-*.sh
+          for s in run-*.sh; do sh -n "$s"; test -x "$s"; echo "$s ok"; done
       - name: Run tests
         run: mvn -B test
   package:
