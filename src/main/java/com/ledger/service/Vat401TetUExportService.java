@@ -62,7 +62,7 @@ public class Vat401TetUExportService {
     public static final String TET_U_POSITIONING =
             "401 申報書檔格式已對照財政部《營業稅電子資料申報繳稅作業要點》附件六"
             + "（2024-04-12 版，台財資字第1130001073號令）；仍非申報本身，"
-            + "進銷項資料檔 BAN.TXT 與檢核程式前端審核不在本系統範圍，"
+            + "進銷項資料檔 BAN.TXT 另見 BH 批匯出器，檢核程式前端審核與遞送不在本系統範圍，"
             + "僅供內部試算（INTERNAL_ESTIMATE_ONLY），正式申報須在財政部／國稅局官方申報系統辦理。";
 
     /** 欄位來源分類。 */

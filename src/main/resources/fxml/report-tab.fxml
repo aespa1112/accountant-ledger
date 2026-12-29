@@ -167,12 +167,17 @@
                     <ComboBox fx:id="vatPeriodCombo" prefWidth="170"/>
                     <Button text="組裝並匯出 401 CSV" onAction="#onExportVat401Csv" styleClass="button-success"/>
                     <Button text="組裝並匯出 401 TET_U" onAction="#onExportVat401TetU" styleClass="button-success"/>
+                    <Button text="組裝並匯出 BAN.TXT" onAction="#onExportVatBanTxt" styleClass="button-success"/>
                     <Label text="銷售額＝41/42 營業收入、銷項＝2126、進項＝1142、上期留抵＝期初累計（1142+1143−2126）"/>
                 </FlowPane>
                 <Label wrapText="true"
                        text="401 TET_U 人工補充輸入（S 批，下方文字區每行 鍵=值）：身分欄 5=申報代號(1/5)、6=稅籍編號(9位)、7=總繳代號(0/1)、8=使用發票份數、96=申報種類(1按期)、97=縣市別(附件七字母)、98=自行/委任(1/2)、99=申報人證號、100=申報人姓名、101=電話區域碼、102=電話、103=分機(可略)、104=代理登錄字號(委任必填)。分列金額以序號=金額(元) 逐欄填寫（退回/退出折讓負數）；應稅銷售額分列(9-13)、應稅稅額分列(15-19)、進項稅額分列(60-67) 未逐欄填時須以 歸類銷售=序號／歸類銷項稅=序號／歸類進項稅=序號 人工確認全數歸入某一類；進項金額(50-57)、進項總金額(70/71)、退稅(93/94) 逐欄明示（含0）；零稅率/免稅、特種、土地/固定資產、兼營/海關/國外勞務、稅額調整、國外勞務/銀行保險本業等應為零欄位須以 確認零=ZERO_RATE_EXEMPT,SPECIAL,SALES_ANALYSIS,MIXED_USE_CUSTOMS_FOREIGN,TAX_ADJUSTMENTS,FOREIGN_LABOR_BANK 明示確認。分列合計與帳上合計勾稽不一致、未填未確認、非整元皆整批拒絕並指出差額。申報人個資僅匯出時輸入，不存 DB、不寫 log（INTERNAL_ESTIMATE_ONLY，非申報本身）。"/>
                 <TextArea fx:id="tetuSupplementArea" prefRowCount="6"
                           promptText="每行 鍵=值：5=1、6=稅籍編號、7=0、8=使用發票份數、96=1、97=縣市別字母、98=1、99=申報人證號、100=申報人姓名、101=區域碼、102=電話、歸類銷售=9、歸類銷項稅=15、歸類進項稅=60、確認零=ZERO_RATE_EXEMPT,SPECIAL,SALES_ANALYSIS,MIXED_USE_CUSTOMS_FOREIGN,TAX_ADJUSTMENTS,FOREIGN_LABOR_BANK、50=進項金額(元)…57、70、71、93=0、94=0"/>
+                <Label wrapText="true"
+                       text="BAN.TXT 進銷項逐筆人工補充輸入（BH 批，下方文字區）：表頭 稅籍編號=9位、確認無零稅率免稅特種海關=是（必填；本批僅一般稅額格式21-27/31-36，海關28/29、特種37/38、零稅率/免稅課稅別拒絕）、無逐筆時另填 確認無逐筆=是。逐筆每行8欄 | 分隔：格式代號|年月(民國年3位+月2位)|對方統編(彙總26/27填彙總張數、二聯式32/免用36可空白)|發票字軌號碼(2碼英文+8碼；彙總空白)|銷售額(元)|營業稅額(元)|課稅別(1應稅/F作廢/D空白未使用)|扣抵代號(進項1-4、銷項空白)。退回及折讓(23/24/33/34)金額正數登錄、勾稽扣除；銷項銷售額/稅額、可扣抵進項稅額合計與帳上401合計勾稽不一致整批拒絕。逐筆資料僅匯出時輸入，不存 DB、不寫 log（INTERNAL_ESTIMATE_ONLY，非申報本身，檢核程式審核不在範圍）。"/>
+                <TextArea fx:id="banSupplementArea" prefRowCount="6"
+                          promptText="稅籍編號=123456789、確認無零稅率免稅特種海關=是，逐筆如 31|11503|對方統編|AB12345678|1100000|55000|1|"/>
                 <FlowPane hgap="10" vgap="8" alignment="CENTER_LEFT">
                     <Label text="營所稅課稅年度:"/>
                     <TextField fx:id="citYearField" prefWidth="80"/>
