@@ -1,4 +1,6 @@
 
+> 第一次使用請先看 [使用手冊](docs/user-manual.md)（Windows 桌面單機版：安裝、第一次登入、建帳號、日常記帳、報表、稅務匯出與備份）。
+
 ## 台灣法規與適用範圍聲明（重要）
 
 本系統為 **教學／內部記帳系統**，用於示範複式簿記、傳票流程、職責分離與審計軌跡。
@@ -306,6 +308,16 @@ BJ 批（不升 schema）：用量法批次輸入 UI（多列貼上、整批同�
 （停用租戶與個人授權＋tenant_auth_audit，不刪列、不動帳套檔）；
 windows-visual harness 擴充附註編輯器與簽名預覽截圖
 （FileChooser 原生對話框不開啟、僅記錄觸發按鈕，實機未驗）；
+BK 批（不升 schema）：Windows 啟動腳本修正——2026-12-30 實機發現
+GitHub ZIP 的 run.bat 因 UTF-8 中文＋LF 換行被 cmd.exe 誤解析
+（殘段當命令執行、未達 Maven，改以 mvn javafx:run 直跑成功）；
+六支 .bat（run.bat＋五單元）改純 ASCII 英文訊息＋CRLF 換行，
+新增 .gitattributes 鎖定 *.bat eol=crlf／*.sh eol=lf，
+run.bat Maven fallback 路徑改 %USERPROFILE% 通用寫法並以 call
+呼叫、啟動失敗 pause 留住錯誤畫面不再閃退，BatchBkTest 把關；
+同批新增 docs/user-manual.md 使用手冊（Windows 桌面單機版，
+定位聲明／安裝啟動／第一次登入／角色職責分離／日常記帳／報表／
+稅務匯出 INTERNAL_ESTIMATE_ONLY／備份還原／FAQ，README 頂部連結）；
 但本系統 **仍不構成** 可交付執業會計師或
 記帳士對外申報使用的完整合規產品。對外申報、報稅仍須經財政部官方平台
 與專業人員覆核。
