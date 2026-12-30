@@ -10,15 +10,19 @@
       stylesheets="@../css/style.css" style="-fx-background-color: #0f172a;">
 <VBox spacing="12" style="-fx-background-color: #0f172a; -fx-padding: 24;">
 
-    <Label text="系統管理員 — 人員帳號管理" style="-fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #ffffff;"/>
+    <Label fx:id="adminTitleLabel" text="會計管理員 — 人員帳號管理" style="-fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #ffffff;"/>
     <Label fx:id="adminLabel" text="" style="-fx-text-fill: #94a3b8; -fx-font-size: 12px;"/>
-    <Label text="管理員僅可查詢、新增、啟用／停用與重設密碼，並管理租戶授權，不可進入會計記帳系統。"
+    <Label fx:id="adminNoteLabel" wrapText="true" text="會計管理員僅可管理人員；租戶管理員僅可管理租戶授權。兩者皆不可進入會計記帳系統。"
            style="-fx-text-fill: #fbbf24; -fx-font-size: 12px;"/>
 
     <HBox spacing="10" alignment="CENTER_LEFT">
-        <Button text="重新整理" onAction="#onRefresh" styleClass="button-secondary"/>
         <Region HBox.hgrow="ALWAYS"/>
         <Button text="登出" onAction="#onLogout" styleClass="button-danger"/>
+    </HBox>
+
+    <VBox fx:id="personnelSection" spacing="12">
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Button text="重新整理" onAction="#onRefresh" styleClass="button-secondary"/>
     </HBox>
 
     <TableView fx:id="userTable" prefHeight="200">
@@ -44,7 +48,7 @@
         <TextField fx:id="newUsername" promptText="小寫英數，如 john" prefWidth="140" GridPane.columnIndex="1" GridPane.rowIndex="0"/>
 
         <Label text="密碼" style="-fx-text-fill: #cbd5e1;" GridPane.columnIndex="2" GridPane.rowIndex="0"/>
-        <PasswordField fx:id="newPassword" promptText="至少 4 字元" prefWidth="140" GridPane.columnIndex="3" GridPane.rowIndex="0"/>
+        <PasswordField fx:id="newPassword" promptText="至少 8 字元，含字母與數字" prefWidth="200" GridPane.columnIndex="3" GridPane.rowIndex="0"/>
 
         <Label text="顯示名稱" style="-fx-text-fill: #cbd5e1;" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
         <TextField fx:id="newDisplay" promptText="可空白，自動產生" prefWidth="140" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
@@ -55,12 +59,14 @@
 
     <HBox spacing="10" alignment="CENTER_LEFT">
         <Button text="新增人員" onAction="#onCreateUser" styleClass="button"/>
+        <Label fx:id="userMsgLabel" text="" wrapText="true" style="-fx-text-fill: #86efac; -fx-font-size: 12px;"/>
     </HBox>
 
-    <Separator/>
+    </VBox>
 
+    <VBox fx:id="tenantSection" spacing="12">
     <Label text="租戶授權管理（tenant_acl＋user_tenants 兩層授權）" style="-fx-text-fill: #e2e8f0; -fx-font-weight: bold;"/>
-    <Label text="開啟已註冊租戶庫須同時通過租戶授權與個人授權，ADMIN 本人亦須個人授權。註冊租戶將自動核發操作者個人授權；其他使用者須逐一核發（不做批次種子授權）。"
+    <Label text="開啟已註冊租戶庫須同時通過租戶授權與個人授權，租戶管理員本人亦須個人授權。註冊租戶將自動核發操作者個人授權；其他使用者須逐一核發（不做批次種子授權）。"
            wrapText="true" style="-fx-text-fill: #fbbf24; -fx-font-size: 12px;"/>
     <GridPane hgap="10" vgap="8">
         <Label text="使用者帳號" style="-fx-text-fill: #cbd5e1;" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
@@ -83,6 +89,9 @@
     </HBox>
 
     <ListView fx:id="tenantGrantList" prefHeight="150"/>
+    <Label fx:id="workstationLimitLabel" wrapText="true" text=""
+           style="-fx-text-fill: #94a3b8; -fx-font-size: 12px;"/>
+    </VBox>
 
     <Label fx:id="msgLabel" text="" wrapText="true" style="-fx-text-fill: #86efac; -fx-font-size: 12px;"/>
 </VBox>

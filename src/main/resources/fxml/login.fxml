@@ -34,11 +34,12 @@
                 maxWidth="Infinity" prefHeight="36"/>
     </VBox>
 
-    <Region prefHeight="6"/>
+    <Region fx:id="demoAccountsSpacer" prefHeight="6"/>
 
-    <VBox spacing="3" alignment="CENTER">
+    <VBox fx:id="demoAccountsBox" spacing="3" alignment="CENTER">
         <Label text="【示範帳號】" style="-fx-text-fill: #64748b; -fx-font-size: 11px; -fx-font-weight: bold;"/>
-        <Label text="admin　／　admin123　→　系統管理員" style="-fx-text-fill: #fbbf24; -fx-font-size: 11px;"/>
+        <Label text="admin　／　admin123　→　會計管理員" style="-fx-text-fill: #fbbf24; -fx-font-size: 11px;"/>
+        <Label text="tenantadmin　／　tenant123　→　租戶管理員" style="-fx-text-fill: #fbbf24; -fx-font-size: 11px;"/>
         <Label text="amy　／　amy123　　→　記帳員（制單）" style="-fx-text-fill: #94a3b8; -fx-font-size: 11px;"/>
         <Label text="bob　／　bob123　　→　會計師（審核）" style="-fx-text-fill: #94a3b8; -fx-font-size: 11px;"/>
         <Label text="david　／　david123　→　會計師（審核）" style="-fx-text-fill: #94a3b8; -fx-font-size: 11px;"/>

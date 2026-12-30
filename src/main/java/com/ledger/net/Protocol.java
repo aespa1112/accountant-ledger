@@ -82,7 +82,7 @@ public final class Protocol {
     public static final int MSG_TENANT_REVOKE = 434;
     public static final int MSG_TENANT_GRANT_USER = 435;
     // 客戶伺服器後台組 436-438（AZ 批：伺服器資訊／備份狀態／系統連結狀態，
-    // ADMIN／CHECKER 唯讀，伺服器強制；不回傳任何密碼／token）
+    // 會計／租戶管理員／CHECKER 唯讀，伺服器強制；不回傳任何密碼／token）
     public static final int MSG_SERVER_INFO = 436;
     public static final int MSG_BACKUP_STATUS = 437;
     public static final int MSG_SYSTEM_LINK_STATUS = 438;
@@ -123,6 +123,9 @@ public final class Protocol {
     // Batch BA：租戶停用／系統伺服器不可達且離線寬限（7 天）已逾，
     // 拒絕新登入（既有 session 不受影響）
     public static final int ERR_TENANT_GRACE_EXPIRED = 2004;
+    // Batch BM：租戶工作站併發連線達系統管理員設定上限，拒絕新登入
+    // （既有連線不強制登出；上限調降亦僅擋新登入）
+    public static final int ERR_WORKSTATION_LIMIT_EXCEEDED = 2005;
     // 3xxx 權限／職責分離
     public static final int ERR_FORBIDDEN = 3001;
     // 4xxx 業務規則

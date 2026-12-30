@@ -37,9 +37,11 @@ import java.util.logging.Logger;
  * 系統伺服器（Batch AN，設計 §2.3／§11.1）：租戶授權狀態、版本與更新推送。
  *
  * <p><b>邊界寫死：帳務資料不上系統伺服器。</b>本伺服器僅存租戶識別／
- * 狀態、發布版本（更新包＋簽章）、節點心跳（租戶、版本、時間）與
- * 系統管理員帳號（密碼雜湊）；不接收、不儲存任何傳票／報表／附件／
- * 租戶使用者資料。管理員身分獨立於租戶使用者體系。</p>
+ * 狀態／工作站上限（Batch BM，系統管理員設定、經心跳下發）、發布版本
+ * （更新包＋簽章）、節點心跳（租戶、版本、時間）與系統管理員
+ * （SYSTEM_ADMIN）帳號（密碼雜湊）；不接收、不儲存任何傳票／報表／
+ * 附件／租戶使用者資料。系統管理員身分獨立於租戶使用者體系，
+ * 不管人員帳號（會計管理員職責）與租戶個人授權（租戶管理員職責）。</p>
  *
  * <p>更新發布須附 Ed25519 簽章，伺服器以設定公鑰驗證後才受理
  * （防推送污染）；客戶伺服器／工作站下載後再驗一次才套用
@@ -61,6 +63,8 @@ public final class SystemServer implements AutoCloseable {
     public static final int F_LATEST_VERSION = 308;
     /** 節點 token（Batch AV 第 4 項）：管理員核發，伺服器僅存 SHA-256 雜湊。 */
     public static final int F_NODE_TOKEN = 309;
+    /** 租戶工作站併發連線上限（Batch BM；0＝不限，僅系統管理員可設定）。 */
+    public static final int F_WORKSTATION_LIMIT = 310;
     /** 連線池上限（Batch AV 第 4 項）：超過即拒絕新連線，防殭屍連線耗盡執行緒。 */
     public static final int MAX_CONNECTIONS = 64;
     /** 讀取逾時毫秒：搭配 client 60 秒心跳保活，殭屍連線自動釋放。 */
@@ -158,6 +162,18 @@ public final class SystemServer implements AutoCloseable {
                 } catch (Exception ignored) {
                     // 欄已存在
                 }
+                // Batch BM：工作站上限欄（舊 DB 補欄，冪等；預設 0＝不限）
+                try {
+                    st.execute("ALTER TABLE sys_tenants ADD COLUMN workstation_limit"
+                            + " INTEGER NOT NULL DEFAULT 0");
+                } catch (Exception ignored) {
+                    // 欄已存在
+                }
+                // Batch BM：上限變更等系統管理審計（僅租戶層級，無會計資料）
+                st.execute("CREATE TABLE IF NOT EXISTS sys_audit ("
+                        + "id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, "
+                        + "tenant_id TEXT, detail TEXT NOT NULL, operator TEXT NOT NULL, "
+                        + "created_at TEXT NOT NULL)");
                 st.execute("CREATE TABLE IF NOT EXISTS sys_releases (version TEXT PRIMARY KEY, sha256 TEXT, signature TEXT, mandatory INTEGER, package BLOB, published_at TEXT)");
                 st.execute("CREATE TABLE IF NOT EXISTS sys_nodes (tenant_id TEXT PRIMARY KEY, version TEXT, last_heartbeat TEXT)");
                 try (PreparedStatement ps = c.prepareStatement(
@@ -328,13 +344,14 @@ public final class SystemServer implements AutoCloseable {
         reply(socket, Protocol.MSG_LOGIN_RESULT, frame.requestId(), Payload.create()
                 .putString(Protocol.F_SESSION_TOKEN, token)
                 .putString(Protocol.F_USERNAME, user)
-                .putString(Protocol.F_ROLE, "SYSADMIN"));
+                .putString(Protocol.F_ROLE, "SYSTEM_ADMIN"));
     }
 
     private void handleNode(SSLSocket socket, Protocol.Frame frame, Payload req) throws Exception {
         String tenantId = req.getString(F_TENANT_ID);
         String version = req.getString(F_VERSION);
         String status = "UNKNOWN";
+        long workstationLimit = 0;
         String latest = null;
         boolean mandatory = false;
         synchronized (dbLock) {
@@ -345,10 +362,13 @@ public final class SystemServer implements AutoCloseable {
                     return;
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT status FROM sys_tenants WHERE tenant_id=?")) {
+                        "SELECT status, workstation_limit FROM sys_tenants WHERE tenant_id=?")) {
                     ps.setString(1, tenantId);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) status = rs.getString(1);
+                        if (rs.next()) {
+                            status = rs.getString(1);
+                            workstationLimit = Math.max(0, rs.getLong(2));
+                        }
                     }
                 }
                 if (frame.msgType() == Protocol.MSG_NODE_HEARTBEAT && tenantId != null) {
@@ -377,6 +397,7 @@ public final class SystemServer implements AutoCloseable {
         }
         Payload out = Payload.create()
                 .putString(F_TENANT_STATUS, status)
+                .putLong(F_WORKSTATION_LIMIT, workstationLimit)
                 .putBool(F_MANDATORY, mandatory);
         if (latest != null) out.putString(F_LATEST_VERSION, latest);
         reply(socket, Protocol.MSG_RESPONSE, frame.requestId(), out);
@@ -452,10 +473,11 @@ public final class SystemServer implements AutoCloseable {
                         Payload out = Payload.create();
                         try (Statement st = c.createStatement();
                              ResultSet rs = st.executeQuery(
-                                     "SELECT tenant_id, status, updated_at FROM sys_tenants ORDER BY tenant_id")) {
+                                     "SELECT tenant_id, status, updated_at, workstation_limit FROM sys_tenants ORDER BY tenant_id")) {
                             while (rs.next()) {
                                 out.putString(F_TENANT_LINE, rs.getString(1) + "|"
-                                        + rs.getString(2) + "|" + rs.getString(3));
+                                        + rs.getString(2) + "|" + rs.getString(3)
+                                        + "|" + Math.max(0, rs.getLong(4)));
                             }
                         }
                         reply(socket, Protocol.MSG_RESPONSE, frame.requestId(), out);
@@ -476,22 +498,53 @@ public final class SystemServer implements AutoCloseable {
                             return;
                         }
                         String nodeToken = req.getString(F_NODE_TOKEN);
+                        // Batch BM：工作站上限（選填；未附保留舊值，附值須 >=0）
+                        Long limitReq = req.getLong(F_WORKSTATION_LIMIT);
+                        if (limitReq != null && (limitReq < 0 || limitReq > 100_000)) {
+                            replyError(socket, frame.requestId(), Protocol.ERR_BUSINESS,
+                                    "工作站上限須為 0（不限）至 100000 的整數");
+                            return;
+                        }
+                        long previousLimit = 0;
                         try (PreparedStatement ps = c.prepareStatement(
-                                "INSERT INTO sys_tenants (tenant_id, status, updated_at, node_token_hash) "
-                                        + "VALUES (?,?,?,?) "
+                                "SELECT workstation_limit FROM sys_tenants WHERE tenant_id=?")) {
+                            ps.setString(1, tenantId);
+                            try (ResultSet rs = ps.executeQuery()) {
+                                if (rs.next()) previousLimit = Math.max(0, rs.getLong(1));
+                            }
+                        }
+                        long effectiveLimit = limitReq == null ? previousLimit : limitReq;
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO sys_tenants (tenant_id, status, updated_at, node_token_hash,"
+                                        + " workstation_limit) VALUES (?,?,?,?,?) "
                                         + "ON CONFLICT(tenant_id) DO UPDATE SET status=excluded.status, "
                                         + "updated_at=excluded.updated_at, "
                                         + "node_token_hash=COALESCE(excluded.node_token_hash, "
-                                        + "sys_tenants.node_token_hash)")) {
+                                        + "sys_tenants.node_token_hash), "
+                                        + "workstation_limit=excluded.workstation_limit")) {
                             ps.setString(1, tenantId);
                             ps.setString(2, status);
                             ps.setString(3, Instant.now().toString());
                             // Batch AV：核發／輪替節點 token 僅存雜湊，未附則保留舊值
                             ps.setString(4, nodeToken == null || nodeToken.isBlank()
                                     ? null : hashToken(nodeToken));
+                            ps.setLong(5, effectiveLimit);
                             ps.executeUpdate();
                         }
-                        reply(socket, Protocol.MSG_RESPONSE, frame.requestId(), Payload.create());
+                        if (limitReq != null && limitReq != previousLimit) {
+                            try (PreparedStatement ps = c.prepareStatement(
+                                    "INSERT INTO sys_audit(action, tenant_id, detail, operator, created_at)"
+                                            + " VALUES (?,?,?,?,?)")) {
+                                ps.setString(1, "WORKSTATION_LIMIT_SET");
+                                ps.setString(2, tenantId);
+                                ps.setString(3, "limit " + previousLimit + " -> " + effectiveLimit);
+                                ps.setString(4, session.username);
+                                ps.setString(5, Instant.now().toString());
+                                ps.executeUpdate();
+                            }
+                        }
+                        reply(socket, Protocol.MSG_RESPONSE, frame.requestId(), Payload.create()
+                                .putLong(F_WORKSTATION_LIMIT, effectiveLimit));
                     }
                     case Protocol.MSG_RELEASE_PUBLISH -> handlePublish(socket, frame, req, c);
                     case Protocol.MSG_RELEASE_PUBLISH_BEGIN ->

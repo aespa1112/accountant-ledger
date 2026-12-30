@@ -67,7 +67,7 @@ public class MigrationV17Test {
 
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get(); Statement st = conn.createStatement()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn), "升級後版本應為 17");
+            assertEquals(18, DbManager.getSchemaVersion(conn), "升級後版本應為 18");
             assertEquals(DbManager.CURRENT_SCHEMA_VERSION, DbManager.getSchemaVersion(conn));
 
             // 既有列逐欄保留
@@ -107,9 +107,9 @@ public class MigrationV17Test {
                     () -> st.executeUpdate("DELETE FROM destruction_certificates"));
 
             // 遷移稽核與雜湊鏈、外鍵完整性
-            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 17"));
+            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 18"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM audit_log WHERE action = 'SCHEMA_MIGRATE' "
-                    + "AND target = 'schema' AND record_id = 17 AND old_data = 'v16' AND new_data = 'v17'"));
+                    + "AND target = 'schema' AND record_id = 18 AND old_data = 'v16' AND new_data = 'v18'"));
             AuditDao.ChainVerification verification = new AuditDao().verifyAuditChain(conn);
             assertTrue(verification.valid(), "審計雜湊鏈應有效，問題：" + verification.problems());
             assertEquals(0, count(conn, "SELECT COUNT(*) FROM pragma_foreign_key_check"));
@@ -123,7 +123,7 @@ public class MigrationV17Test {
 
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn));
+            assertEquals(18, DbManager.getSchemaVersion(conn));
             DbManager.migrateToV17(conn);
             DbManager.migrateToV17(conn);
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM destruction_batches "
@@ -137,10 +137,10 @@ public class MigrationV17Test {
         DbManager.closeCurrent();
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn));
-            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 17"));
+            assertEquals(18, DbManager.getSchemaVersion(conn));
+            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 18"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM audit_log "
-                    + "WHERE action = 'SCHEMA_MIGRATE' AND record_id = 17"));
+                    + "WHERE action = 'SCHEMA_MIGRATE' AND record_id = 18"));
         }
     }
 
@@ -149,7 +149,7 @@ public class MigrationV17Test {
     void freshDatabaseIsCompleteV17() throws Exception {
         DbManager.switchDatabase(FRESH_DB_PATH);
         try (Connection conn = DbManager.get(); Statement st = conn.createStatement()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn), "新鮮庫版本應直接為 17");
+            assertEquals(18, DbManager.getSchemaVersion(conn), "新鮮庫版本應直接為 18");
             String batchesSql = queryString(conn, "SELECT sql FROM sqlite_master "
                     + "WHERE type = 'table' AND name = 'destruction_batches'");
             assertTrue(batchesSql != null && batchesSql.contains("LEDGER"), batchesSql);
@@ -161,9 +161,9 @@ public class MigrationV17Test {
             st.execute("INSERT INTO destruction_batches (id, batch_type, fiscal_year, reason, "
                     + "requested_by, requested_at, status) VALUES ('DST-LEDGER-FRESH', "
                     + "'LEDGER', 2010, '帳冊屆滿', 'Bob', '2026-12-23 10:00:00', 'REQUESTED')");
-            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 17"));
+            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 18"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM audit_log WHERE action = 'SCHEMA_MIGRATE' "
-                    + "AND target = 'schema' AND record_id = 17 AND old_data = 'v0' AND new_data = 'v17'"));
+                    + "AND target = 'schema' AND record_id = 18 AND old_data = 'v0' AND new_data = 'v18'"));
         }
     }
 
@@ -182,7 +182,7 @@ public class MigrationV17Test {
 
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get(); Statement st = conn.createStatement()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn));
+            assertEquals(18, DbManager.getSchemaVersion(conn));
             String batchesSql = queryString(conn, "SELECT sql FROM sqlite_master "
                     + "WHERE type = 'table' AND name = 'destruction_batches'");
             assertTrue(batchesSql != null && batchesSql.contains("LEDGER"),

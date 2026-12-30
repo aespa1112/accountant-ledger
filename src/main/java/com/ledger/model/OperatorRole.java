@@ -5,14 +5,21 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 系統使用者角色：
- * ADMIN   — 系統管理員（可新增/停用人員帳號）
+ * 系統使用者角色（Batch BM 三層管理員分離）：
+ * ACCOUNTING_ADMIN — 會計管理員（客戶方：人員帳號與會計設定；
+ *                    由舊 ADMIN 遷移而來，不得管租戶授權）
+ * TENANT_ADMIN     — 租戶管理員（客戶方：個人授權、工作站清單／
+ *                    強制登出；工作站上限唯讀，不得管人員）
  * MAKER   — 記帳員 / 制單人
  * CHECKER — 會計師 / 審核人
  * AUDITOR — 查帳員 / 審計員（唯讀）
+ * 平台方系統管理員（SYSTEM_ADMIN）身分獨立於本列舉，存於系統
+ * 伺服器 sys_admins，僅管租戶狀態／工作站上限／更新推送，
+ * 不接觸會計資料與人員帳號。
  */
 public enum OperatorRole {
-    ADMIN,
+    ACCOUNTING_ADMIN,
+    TENANT_ADMIN,
     MAKER,
     CHECKER,
     AUDITOR;
@@ -21,7 +28,8 @@ public enum OperatorRole {
     private static final Map<String, String> CANONICAL_NAMES = new ConcurrentHashMap<>();
 
     static {
-        registerInternal("admin", "Admin", ADMIN);
+        registerInternal("admin", "Admin", ACCOUNTING_ADMIN);
+        registerInternal("tenantadmin", "TenantAdmin", TENANT_ADMIN);
         registerInternal("amy", "Amy", MAKER);
         registerInternal("bob", "Bob", CHECKER);
         registerInternal("david", "David", CHECKER);
@@ -47,28 +55,31 @@ public enum OperatorRole {
         String canonical = username.trim().substring(0, 1).toUpperCase() + username.trim().substring(1).toLowerCase();
         if (key.equals("admin")) {
             canonical = "Admin";
+        } else if (key.equals("tenantadmin")) {
+            canonical = "TenantAdmin";
         }
         ROLE_MAP.put(key, role);
         CANONICAL_NAMES.put(key, canonical);
     }
 
-    /** 停用帳號時自白名單移除（內建 admin 不移除 canonical 對照亦可被 disable 擋下） */
+    /** 停用帳號時自白名單移除（內建 admin／tenantadmin 不移除 canonical 對照） */
     public static synchronized void unregister(String username) {
         if (username == null || username.isBlank()) return;
         String key = username.trim().toLowerCase();
-        if ("admin".equals(key)) {
-            return; // 保留 admin 對照，實際操作仍看 enabled
+        if ("admin".equals(key) || "tenantadmin".equals(key)) {
+            return; // 保留內建管理員對照，實際操作仍看 enabled
         }
         ROLE_MAP.remove(key);
         CANONICAL_NAMES.remove(key);
     }
 
-    /** 重新載入前清空動態部分：保留 static 區塊的內建五人後再由 AuthService 覆寫 */
+    /** 重新載入前清空動態部分：保留 static 區塊的內建六人後再由 AuthService 覆寫 */
     public static synchronized void clearDynamic() {
-        // 重建為僅內建五人
+        // 重建為僅內建六人
         ROLE_MAP.clear();
         CANONICAL_NAMES.clear();
-        registerInternal("admin", "Admin", ADMIN);
+        registerInternal("admin", "Admin", ACCOUNTING_ADMIN);
+        registerInternal("tenantadmin", "TenantAdmin", TENANT_ADMIN);
         registerInternal("amy", "Amy", MAKER);
         registerInternal("bob", "Bob", CHECKER);
         registerInternal("david", "David", CHECKER);
@@ -113,9 +124,26 @@ public enum OperatorRole {
         }
     }
 
+    /** 客戶方管理員角色（會計／租戶管理員）：皆不得記帳，職責互斥。 */
+    public boolean isCustomerAdmin() {
+        return this == ACCOUNTING_ADMIN || this == TENANT_ADMIN;
+    }
+
+    /**
+     * 由 DB 儲存值解析角色：舊 ADMIN（BM 前）視為 ACCOUNTING_ADMIN，
+     * 使未遷移完成的舊帳號庫仍可讀（正式遷移於 AuthService.initDb）。
+     */
+    public static OperatorRole fromStored(String stored) {
+        if (stored != null && "ADMIN".equalsIgnoreCase(stored.trim())) {
+            return ACCOUNTING_ADMIN;
+        }
+        return valueOf(stored);
+    }
+
     public String toChinese() {
         return switch (this) {
-            case ADMIN -> "系統管理員";
+            case ACCOUNTING_ADMIN -> "會計管理員";
+            case TENANT_ADMIN -> "租戶管理員";
             case MAKER -> "記帳員/制單人";
             case CHECKER -> "會計師/審核人";
             case AUDITOR -> "查帳員/審計員";

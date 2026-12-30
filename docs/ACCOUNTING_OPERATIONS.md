@@ -34,7 +34,7 @@
   符號連結／Junction 跳脫皆拒絕；既有 `data/<租戶>.db` 舊庫仍可開啟。
   兩層授權（v8）：開啟租戶庫除租戶 ACL 外，另須目前使用者持有
   `user_tenants` 個人授權（兩者缺一即拒絕，fail-closed）；個人授權僅
-  ADMIN 可核發／撤銷（`grantUser`／`revokeUser`），ADMIN 本人開啟租戶庫
+  租戶管理員可核發／撤銷（`grantUser`／`revokeUser`，BM 分離），管理員本人開啟租戶庫
   亦須個人授權。以檔案路徑開啟帳套（UI 選帳套，`DbManager.switchDatabase`
   ／`getForDb`）時，目標若為已註冊租戶的資料庫（DB 內部
   `system_meta.client_id` 優先、路徑檔名次之判定；改檔名複製、新建檔名

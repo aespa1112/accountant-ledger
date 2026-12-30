@@ -10,6 +10,8 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 public class LoginController {
@@ -17,12 +19,21 @@ public class LoginController {
     @FXML private TextField usernameField;
     @FXML private PasswordField passwordField;
     @FXML private Label errorLabel;
+    @FXML private Region demoAccountsSpacer;
+    @FXML private VBox demoAccountsBox;
 
     private final AuthService authService = new AuthService();
 
     @FXML
     public void initialize() {
         errorLabel.setText("");
+        // 示範帳號清單僅 DEMO／TEST 顯示；正式模式隱藏並收起版面空間，
+        // 避免誤導使用者用不存在的 amy/bob 等帳號登入（Batch BL）。
+        boolean showDemo = SessionContext.shouldShowDemoAccounts();
+        demoAccountsBox.setVisible(showDemo);
+        demoAccountsBox.setManaged(showDemo);
+        demoAccountsSpacer.setVisible(showDemo);
+        demoAccountsSpacer.setManaged(showDemo);
         usernameField.requestFocus();
     }
 
@@ -43,11 +54,14 @@ public class LoginController {
             // Session 已由 AuthService.login 經 establishSession 建立，此處不再自行 setUser。
             Stage stage = (Stage) usernameField.getScene().getWindow();
 
-            if (authService.isAdmin(canonical)) {
+            if (authService.isCustomerAdmin(canonical)) {
                 FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/admin.fxml"));
                 Parent root = loader.load();
-                stage.setTitle("系統管理員 — 人員帳號管理");
-                stage.setScene(new Scene(root, 760, 780));
+                // Batch BM：會計管理員／租戶管理員分屏（AdminController 依角色顯示）
+                stage.setTitle(authService.isTenantAdmin(canonical)
+                        ? "租戶管理員 — 租戶授權管理"
+                        : "會計管理員 — 人員帳號管理");
+                WindowSizing.setSceneFitted(stage, root, 760, 780);
                 stage.setResizable(true);
             } else {
                 FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/clientSelect.fxml"));

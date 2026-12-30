@@ -191,11 +191,11 @@ assertEquals(1, voucherDao.countAll(), "正常取得後應有一張取得傳票"
 @DisplayName("R12-P0-03: 租戶庫亦為真實租用制：兩次 getForTenant 為獨立連線、closeTenant 釋放全部租用")
 void r12_p0_03_tenantRealLeaseSemantics() throws Exception {
 String tenantId = "lease_tenant_r12";
-TenantSecurityService.grant(tenantId, "lease_test", "Admin");
+TenantSecurityService.grant(tenantId, "lease_test", "TenantAdmin");
 SessionContext.enableTestIdentityProvider("Amy");
 Path tenantFile = Paths.get(TenantPathResolver.resolveDbPath(tenantId)).toAbsolutePath().normalize();
 try {
-TenantSecurityService.grantUser("amy", tenantId, "Admin");
+TenantSecurityService.grantUser("amy", tenantId, "TenantAdmin");
 int base = DbManager.getActiveLeaseCount();
 Connection t1 = DbManager.getForTenant(tenantId);
 Connection t2 = DbManager.getForTenant(tenantId);
@@ -225,8 +225,8 @@ assertEquals(base, DbManager.getActiveLeaseCount(), "租戶租用全釋放後總
 } finally {
 SessionContext.disableTestIdentityProvider();
 DbManager.closeAllTenants();
-TenantSecurityService.revoke(tenantId, "Admin");
-TenantSecurityService.revokeUser("amy", tenantId, "Admin");
+TenantSecurityService.revoke(tenantId, "TenantAdmin");
+TenantSecurityService.revokeUser("amy", tenantId, "TenantAdmin");
 Files.deleteIfExists(tenantFile);
 Files.deleteIfExists(Paths.get(tenantFile + "-wal"));
 Files.deleteIfExists(Paths.get(tenantFile + "-shm"));
@@ -868,10 +868,10 @@ try {
 // 1. 正常授權租戶 DB：prepareAndVerifyDatabaseFile + getForTenant + PRAGMA database_list 實體驗證
 Path realPrepared = TenantPathResolver.prepareAndVerifyDatabaseFile(safeRelPath, tenantRoot);
 assertTrue(realPrepared.startsWith(tenantRoot.toRealPath()));
-TenantSecurityService.grant(authTenantId, "r13_test", "Admin");
+TenantSecurityService.grant(authTenantId, "r13_test", "TenantAdmin");
 // 兩層授權：開啟租戶庫另須目前使用者的 user_tenants 授權。
 SessionContext.enableTestIdentityProvider("Amy");
-TenantSecurityService.grantUser("amy", authTenantId, "Admin");
+TenantSecurityService.grantUser("amy", authTenantId, "TenantAdmin");
 Path authPrepared = TenantPathResolver.prepareAndVerifyDatabaseFile(authTenantRel, tenantRoot);
 try (Connection conn = DbManager.getForTenant(authTenantId)) {
 TenantPathResolver.verifyOpenedSqliteConnection(conn, authPrepared, tenantRoot);
@@ -930,7 +930,7 @@ Files.deleteIfExists(Paths.get(raceDb + "-wal"));
 Files.deleteIfExists(Paths.get(raceDb + "-shm"));
 }
 } finally {
-TenantSecurityService.revoke(authTenantId, "Admin");
+TenantSecurityService.revoke(authTenantId, "TenantAdmin");
 DbManager.closeAllTenants();
 DbManager.closeCurrent();
 if (isWindows) {
@@ -1335,10 +1335,10 @@ assertEquals(0, rs.getInt(1), "遷移失敗回滾後不得留下部分版本紀�
 
 // 3. 16 執行緒併發首次初始化同一全新租戶資料庫 + WAL/SHM 模式與檔案驗證
 String concTenant = "r13_conc_mig_tenant";
-TenantSecurityService.grant(concTenant, "r13_test", "Admin");
+TenantSecurityService.grant(concTenant, "r13_test", "TenantAdmin");
 // 兩層授權：16 條執行緒皆以靜態測試身分（Amy）解析使用者，須先核發個人授權。
 SessionContext.enableTestIdentityProvider("Amy");
-TenantSecurityService.grantUser("amy", concTenant, "Admin");
+TenantSecurityService.grantUser("amy", concTenant, "TenantAdmin");
 String concTenantRel = TenantPathResolver.resolveDbPath(concTenant);
 Path concTenantFile = Paths.get(concTenantRel).toAbsolutePath().normalize();
 Files.deleteIfExists(concTenantFile);
@@ -1371,7 +1371,7 @@ TenantPathResolver.verifyOpenedSqliteConnection(c, realConc, tenantRoot);
 pool.shutdownNow();
 pool.awaitTermination(5, TimeUnit.SECONDS);
 DbManager.closeAllTenants();
-TenantSecurityService.revoke(concTenant, "Admin");
+TenantSecurityService.revoke(concTenant, "TenantAdmin");
 Files.deleteIfExists(concTenantFile);
 Files.deleteIfExists(Paths.get(concTenantFile + "-wal"));
 Files.deleteIfExists(Paths.get(concTenantFile + "-shm"));

@@ -951,3 +951,13 @@ UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '1500') WH
 UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '1700') WHERE code IN ('1701', '1711');
 UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '2120') WHERE code IN ('2126', '2127', '2128');
 UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '6100') WHERE code IN ('6101', '6102', '6103');
+
+-- ========== v18（Batch BM 三層管理員分離）==========
+-- 工作站上限帳套內唯讀鏡像（權威值在系統伺服器，執行快取在
+-- tenant_auth.db；0 = 不限）。角色遷移於 user_auth.db 另行執行。
+CREATE TABLE IF NOT EXISTS tenant_workstation_limits (
+    tenant_id TEXT PRIMARY KEY NOT NULL,
+    max_workstations INTEGER NOT NULL DEFAULT 0 CHECK (max_workstations >= 0),
+    source TEXT NOT NULL DEFAULT 'system-link',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

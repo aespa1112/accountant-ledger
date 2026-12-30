@@ -111,7 +111,7 @@ public class BatchBjTest {
     }
 
     @Test
-    @DisplayName("BJ04 alpha/beta 清理僅 ADMIN、停用授權寫 audit 且冪等")
+    @DisplayName("BJ04 alpha/beta 清理僅租戶管理員（BM）、停用授權寫 audit 且冪等")
     void bj04CleanupLegacyTenants() throws Exception {
         DbManager.clearCurrentTenant();
         DbManager.closeAllTenants();
@@ -121,11 +121,11 @@ public class BatchBjTest {
             Files.deleteIfExists(Paths.get(auth + suffix));
         }
         TenantSecurityService.initDb();
-        SessionContext.enableTestIdentityProvider("Admin");
-        TenantSecurityService.grant("tenant_alpha", "legacy seed", "Admin");
-        TenantSecurityService.grant("tenant_beta", "legacy seed", "Admin");
-        TenantSecurityService.grantUser("amy", "tenant_alpha", "Admin");
-        TenantSecurityService.grantUser("bob", "tenant_beta", "Admin");
+        SessionContext.enableTestIdentityProvider("TenantAdmin");
+        TenantSecurityService.grant("tenant_alpha", "legacy seed", "TenantAdmin");
+        TenantSecurityService.grant("tenant_beta", "legacy seed", "TenantAdmin");
+        TenantSecurityService.grantUser("amy", "tenant_alpha", "TenantAdmin");
+        TenantSecurityService.grantUser("bob", "tenant_beta", "TenantAdmin");
 
         // 非 ADMIN 拒絕（Amy 為 MAKER 種子身分）
         SessionContext.enableTestIdentityProvider("Amy");
@@ -133,9 +133,9 @@ public class BatchBjTest {
                 () -> TenantSecurityService.cleanupLegacyTestTenants("Amy"));
         assertTrue(TenantSecurityService.isAuthorized("tenant_alpha"));
 
-        SessionContext.enableTestIdentityProvider("Admin");
+        SessionContext.enableTestIdentityProvider("TenantAdmin");
         TenantSecurityService.LegacyTenantCleanupResult r =
-                TenantSecurityService.cleanupLegacyTestTenants("Admin");
+                TenantSecurityService.cleanupLegacyTestTenants("TenantAdmin");
         assertEquals(2, r.tenantsDisabled());
         assertEquals(2, r.userGrantsDisabled());
         assertFalse(TenantSecurityService.isAuthorized("tenant_alpha"));
@@ -147,7 +147,7 @@ public class BatchBjTest {
                 TenantSecurityService.AUTH_DB_PATH, DbManager.LeaseKind.TENANT_AUTH);
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT COUNT(*) FROM tenant_auth_audit"
-                             + " WHERE action = 'CLEANUP_LEGACY_TEST_TENANTS' AND operator = 'Admin'");
+                             + " WHERE action = 'CLEANUP_LEGACY_TEST_TENANTS' AND operator = 'TenantAdmin'");
              ResultSet rs = ps.executeQuery()) {
             assertTrue(rs.next());
             assertEquals(1, rs.getInt(1));
@@ -155,7 +155,7 @@ public class BatchBjTest {
 
         // 冪等：第二次回傳 0/0
         TenantSecurityService.LegacyTenantCleanupResult again =
-                TenantSecurityService.cleanupLegacyTestTenants("Admin");
+                TenantSecurityService.cleanupLegacyTestTenants("TenantAdmin");
         assertEquals(0, again.tenantsDisabled());
         assertEquals(0, again.userGrantsDisabled());
     }

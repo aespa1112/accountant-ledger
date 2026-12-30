@@ -135,6 +135,13 @@ public class BatchAoTest {
         return c;
     }
 
+    /** Batch BM：租戶管理員（租戶授權／強制登出專屬）。 */
+    private WorkstationClient tenantAdmin() throws Exception {
+        WorkstationClient c = connect();
+        c.login("tenantadmin", "tenant123");
+        return c;
+    }
+
     private void publishChunked(WorkstationClient sysAdmin, String version, byte[] pkg,
                                 String signature, boolean mandatory, boolean confirm)
             throws Exception {
@@ -356,23 +363,25 @@ public class BatchAoTest {
                             .putLong(Operations.F_YEAR, year)
                             .putString(Operations.F_REASON, "AQ socket 測試")));
 
-            // 本地租戶授權（ADMIN）
-            admin.request(Protocol.MSG_TENANT_GRANT, Payload.create()
+            // 本地租戶授權（租戶管理員，BM；會計管理員 admin 被拒見 BatchBmTest）
+            try (WorkstationClient tenantAdmin = tenantAdmin()) {
+            tenantAdmin.request(Protocol.MSG_TENANT_GRANT, Payload.create()
                     .putString(Operations.F_TENANT_LOCAL_ID, "ao_tenant_ao")
                     .putString(Operations.F_NOTE, "AO 測試租戶"));
-            admin.request(Protocol.MSG_TENANT_GRANT_USER, Payload.create()
+            tenantAdmin.request(Protocol.MSG_TENANT_GRANT_USER, Payload.create()
                     .putString(Protocol.F_USERNAME, "ao_maker")
                     .putString(Operations.F_TENANT_LOCAL_ID, "ao_tenant_ao"));
-            Payload tenants = admin.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create());
+            Payload tenants = tenantAdmin.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create());
             assertTrue(tenants.getStrings(Operations.F_LINE).stream()
                     .anyMatch(l -> l.startsWith("ao_tenant_ao|1|")));
-            admin.request(Protocol.MSG_TENANT_REVOKE, Payload.create()
+            tenantAdmin.request(Protocol.MSG_TENANT_REVOKE, Payload.create()
                     .putString(Operations.F_TENANT_LOCAL_ID, "ao_tenant_ao"));
-            Payload tenantsAfter = admin.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create());
+            Payload tenantsAfter = tenantAdmin.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create());
             assertTrue(tenantsAfter.getStrings(Operations.F_LINE).stream()
                     .anyMatch(l -> l.startsWith("ao_tenant_ao|0|")));
             assertThrows(WorkstationClient.RemoteException.class, () ->
                     maker.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create()));
+            }
         }
     }
 
@@ -382,7 +391,7 @@ public class BatchAoTest {
         // 無 CHECKER session 時排程備份不執行
         assertNull(server.checkScheduledBackup());
         try (WorkstationClient maker1 = maker(); WorkstationClient maker2 = maker();
-             WorkstationClient admin = admin()) {
+             WorkstationClient admin = tenantAdmin()) {
             // 同使用者兩 session 並存（§9 預設 (c)）：皆可操作
             assertEquals("Ao_maker",
                     maker1.request(Protocol.MSG_WHOAMI, Payload.create())
@@ -395,14 +404,14 @@ public class BatchAoTest {
                     .putString(CustomerServer.F_TARGET_USERNAME, "Ao_maker"));
             assertEquals(2, removed.getLongOr(Protocol.F_STATUS, -1));
 
-            // 審計落 DB：action=FORCE_LOGOUT、operator=Admin、detail 含 target/removed
+            // 審計落 DB：action=FORCE_LOGOUT、operator=TenantAdmin、detail 含 target/removed
             try (Connection conn = DbManager.get();
                  PreparedStatement ps = conn.prepareStatement(
                          "SELECT operator, new_data FROM audit_log WHERE action='FORCE_LOGOUT' "
                                  + "ORDER BY id DESC LIMIT 1");
                  ResultSet rs = ps.executeQuery()) {
                 assertTrue(rs.next(), "應有 FORCE_LOGOUT 審計列");
-                assertEquals("Admin", rs.getString(1));
+                assertEquals("TenantAdmin", rs.getString(1));
                 assertTrue(rs.getString(2).contains("target=Ao_maker"));
                 assertTrue(rs.getString(2).contains("removed=2"));
             }

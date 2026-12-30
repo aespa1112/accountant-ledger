@@ -580,8 +580,8 @@ public class AttachmentService {
         if (role == OperatorRole.AUDITOR) {
             throw new BusinessException("權限不足：查帳員（AUDITOR）不可作廢原始憑證");
         }
-        if (role == OperatorRole.ADMIN) {
-            throw new BusinessException("管理員不可操作會計傳票附件");
+        if (role.isCustomerAdmin()) {
+            throw new BusinessException("管理員（會計／租戶）不可操作會計傳票附件");
         }
         if (reason == null || reason.isBlank()) {
             throw new BusinessException("作廢原始憑證必須填寫原因");
@@ -646,13 +646,13 @@ public class AttachmentService {
 
     /**
      * 輪替外部 HMAC 金鑰（產生新版本 v2/v3...），保留舊版金鑰供既有憑證驗章，
-     * 新上傳憑證將使用新版本金鑰並保留輪替紀錄。僅 CHECKER／ADMIN 可執行。
+     * 新上傳憑證將使用新版本金鑰並保留輪替紀錄。僅 CHECKER／會計管理員可執行（BM）。
      */
     public String rotateHmacKey(String operator) {
         String normOp = SessionContext.resolveOperator(operator);
         OperatorRole role = OperatorRole.resolve(normOp);
-        if (role != OperatorRole.CHECKER && role != OperatorRole.ADMIN) {
-            throw new BusinessException("權限不足：僅會計師（CHECKER）或系統管理員可輪替憑證 HMAC 金鑰");
+        if (role != OperatorRole.CHECKER && role != OperatorRole.ACCOUNTING_ADMIN) {
+            throw new BusinessException("權限不足：僅會計師（CHECKER）或會計管理員可輪替憑證 HMAC 金鑰");
         }
         String newVersion;
         synchronized (KEYSTORE_LOCK) {

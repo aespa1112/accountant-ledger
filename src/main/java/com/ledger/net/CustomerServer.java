@@ -2,6 +2,7 @@ package com.ledger.net;
 
 import com.ledger.config.DbManager;
 import com.ledger.config.SessionContext;
+import com.ledger.config.TenantSecurityService;
 import com.ledger.dao.AuditDao;
 import com.ledger.exception.BusinessException;
 import com.ledger.model.Account;
@@ -50,8 +51,8 @@ import java.util.logging.Logger;
  * （SQLite 單寫入模型，設計 §5.1）。密碼與 token 不寫入 log。</p>
  *
  * <p>本批接通操作：HELLO（版本協商）、LOGIN、LOGOUT、HEARTBEAT、WHOAMI、
- * ACCOUNT_LIST（唯讀）、WORKSTATION_LIST（ADMIN／CHECKER）、
- * FORCE_LOGOUT（ADMIN）。警告→確認→重送為通用機制（設計 §10.2），
+ * ACCOUNT_LIST（唯讀）、WORKSTATION_LIST（租戶管理員／CHECKER）、
+ * FORCE_LOGOUT（租戶管理員，Batch BM）。警告→確認→重送為通用機制（設計 §10.2），
  * handler 拋 {@link WarningRequired} 時伺服器核發警告憑證，
  * 工作站以確認旗標重送同一請求才執行。</p>
  */
@@ -149,6 +150,9 @@ public final class CustomerServer implements AutoCloseable {
     private volatile boolean lastHeartbeatActive;
     // Batch BE：最近心跳成功且租戶明確 DISABLED（與不可達區分，立即拒絕新登入）
     private volatile boolean lastHeartbeatDisabled;
+    // Batch BM：工作站併發上限唯讀快取（系統管理員設定、經心跳下發；
+    // 0＝不限。未設定系統連結／桌面單機不執行上限。）
+    private volatile int workstationLimit;
     private volatile java.util.function.Supplier<Instant> clock = Instant::now;
 
     /**
@@ -189,7 +193,8 @@ public final class CustomerServer implements AutoCloseable {
                                    String tenantStatus, String latestVersion,
                                    boolean mandatory, Instant lastHeartbeatAt,
                                    String lastError, String graceState,
-                                   Instant graceLastSuccessAt, Instant graceExpiresAt) {
+                                   Instant graceLastSuccessAt, Instant graceExpiresAt,
+                                   int workstationLimit) {
     }
 
     /**
@@ -315,6 +320,8 @@ public final class CustomerServer implements AutoCloseable {
         this.graceTracker = new SystemLink.GraceTracker(config.graceStateFile());
         this.lastHeartbeatActive = false;
         this.lastHeartbeatDisabled = false;
+        // Batch BM：先載入本機快取上限，心跳成功後再以系統伺服器值覆寫
+        this.workstationLimit = TenantSecurityService.workstationLimitCache(config.tenantId());
         this.systemLinkStatus = buildStatus(config, null, null, false, null, null);
         if (systemLinkScheduler != null) systemLinkScheduler.shutdownNow();
         systemLinkScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -396,12 +403,12 @@ public final class CustomerServer implements AutoCloseable {
         return new SystemLinkStatus(true, config.host(), config.port(),
                 config.tenantId(), config.currentVersion(), tenantStatus,
                 latestVersion, mandatory, lastHeartbeatAt, lastError,
-                graceState(clock.get()), lastSuccess, expires);
+                graceState(clock.get()), lastSuccess, expires, workstationLimit);
     }
 
     private static SystemLinkStatus notConfiguredStatus() {
         return new SystemLinkStatus(false, null, -1, null, null,
-                null, null, false, null, null, "NOT_CONFIGURED", null, null);
+                null, null, false, null, null, "NOT_CONFIGURED", null, null, 0);
     }
 
     /**
@@ -421,6 +428,12 @@ public final class CustomerServer implements AutoCloseable {
             }
             Payload p = systemLink.heartbeat(config.tenantId(), config.currentVersion());
             String tenantStatus = p.getString(SystemServer.F_TENANT_STATUS);
+            // Batch BM：上限隨心跳下發（DISABLED 亦更新快取，唯讀）
+            Long limitValue = p.getLong(SystemServer.F_WORKSTATION_LIMIT);
+            if (limitValue != null) {
+                applyWorkstationLimit((int) Math.max(0, Math.min(limitValue, 100_000)),
+                        config.tenantId(), "system-link-heartbeat");
+            }
             lastHeartbeatActive = "ACTIVE".equals(tenantStatus);
             lastHeartbeatDisabled = "DISABLED".equals(tenantStatus);
             if (lastHeartbeatActive && graceTracker != null) {
@@ -467,6 +480,72 @@ public final class CustomerServer implements AutoCloseable {
             }
         }
         return status;
+    }
+
+    /** 目前工作站上限快取（0＝不限；租戶管理員唯讀顯示用）。 */
+    public int workstationLimit() {
+        return workstationLimit;
+    }
+
+    /**
+     * 套用系統伺服器下發的工作站上限：更新記憶體值並持久化至
+     * tenant_auth.db 快取（變更寫審計）。調降至低於目前連線數不踢
+     * 既有 session，僅擋後續新登入。package-private 供測試注入。
+     */
+    void applyWorkstationLimit(int limit, String tenantId, String source) {
+        int safe = Math.max(0, limit);
+        workstationLimit = safe;
+        if (tenantId != null) {
+            try {
+                TenantSecurityService.updateWorkstationLimitCache(tenantId, safe, source);
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "工作站上限快取寫入失敗（記憶體值已套用）: "
+                        + e.getMessage());
+            }
+            // Batch BM schema v18：鏡像至帳套 tenant_workstation_limits
+            // 供稽核查閱（唯讀鏡像，執行以 tenant_auth 快取／記憶體為準）。
+            if (dbPath != null) {
+                try (var conn = java.sql.DriverManager.getConnection(
+                        "jdbc:sqlite:" + dbPath)) {
+                    DbManager.migrateToV18(conn);
+                    try (var ps = conn.prepareStatement(
+                            "INSERT INTO tenant_workstation_limits"
+                                    + "(tenant_id, max_workstations, source, updated_at) "
+                                    + "VALUES (?,?,?,datetime('now')) "
+                                    + "ON CONFLICT(tenant_id) DO UPDATE SET "
+                                    + "max_workstations = excluded.max_workstations, "
+                                    + "source = excluded.source, "
+                                    + "updated_at = datetime('now')")) {
+                        ps.setString(1, tenantId);
+                        ps.setInt(2, safe);
+                        ps.setString(3, source == null ? "system-link" : source);
+                        ps.executeUpdate();
+                    }
+                } catch (Exception e) {
+                    LOG.log(Level.WARNING, "工作站上限帳套鏡像寫入失敗（不阻擋執行）: "
+                            + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * 工作站上限登入閘門（Batch BM）：允許回 null；達上限回拒絕訊息。
+     * 計數排除本連線既有 session（同連線重登不重複計）。僅擋新登入，
+     * 不強制登出既有連線；未設定系統連結（單機／桌面）不執行。
+     */
+    String workstationLimitBlockReason(String username, String currentSessionHash) {
+        int limit = workstationLimit;
+        if (systemLinkConfig == null || limit <= 0) return null;
+        long current = sessions.keySet().stream()
+                .filter(h -> !h.equals(currentSessionHash)).count();
+        if (current < limit) return null;
+        String tenantId = systemLinkConfig.tenantId();
+        TenantSecurityService.recordWorkstationLimitRejection(
+                tenantId, username, limit, (int) current);
+        return "工作站連線已達租戶上限（上限 " + limit + " 台，目前 " + current
+                + " 台），拒絕新登入；既有連線不受影響，"
+                + "請待其他工作站登出或請系統管理員調整上限後再試";
     }
 
     /** 串流回傳（如檔案下載分塊）：以同一 requestId 送出中間幀，最終仍回 MSG_RESPONSE。 */
@@ -517,7 +596,7 @@ public final class CustomerServer implements AutoCloseable {
             return out;
         });
         handlers.put(Protocol.MSG_WORKSTATION_LIST, (session, req, confirmed, requestId) -> {
-            requireRole(session, OperatorRole.ADMIN, OperatorRole.CHECKER);
+            requireRole(session, OperatorRole.TENANT_ADMIN, OperatorRole.CHECKER);
             Payload out = Payload.create();
             for (Session s : sessions.values()) {
                 out.putString(F_WORKSTATION, s.username() + "|" + s.role().name()
@@ -526,7 +605,7 @@ public final class CustomerServer implements AutoCloseable {
             return out;
         });
         handlers.put(Protocol.MSG_FORCE_LOGOUT, (session, req, confirmed, requestId) -> {
-            requireRole(session, OperatorRole.ADMIN);
+            requireRole(session, OperatorRole.TENANT_ADMIN);
             String target = req.getString(F_TARGET_USERNAME);
             if (target == null || target.isBlank()) {
                 throw new BusinessException("未指定目標使用者");
@@ -739,6 +818,15 @@ public final class CustomerServer implements AutoCloseable {
                     if (graceBlock != null) {
                         replyError(frame.requestId(),
                                 Protocol.ERR_TENANT_GRACE_EXPIRED, graceBlock);
+                        return;
+                    }
+                    // Batch BM：工作站上限閘門（憑證與寬限通過後、核發
+                    // session 前；達上限拒絕新登入，不踢既有連線）
+                    String limitBlock = workstationLimitBlockReason(
+                            SessionContext.getUser(), sessionHash);
+                    if (limitBlock != null) {
+                        replyError(frame.requestId(),
+                                Protocol.ERR_WORKSTATION_LIMIT_EXCEEDED, limitBlock);
                         return;
                     }
                     String canonical = SessionContext.getUser();

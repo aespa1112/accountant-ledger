@@ -28,11 +28,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 客戶伺服器後台管理介面（Batch AZ 五單元拆分）：桌面 JavaFX 管理端，
  * 經 socket＋TLS 指紋釘選連客戶伺服器，<b>不直連 DB</b>，全部操作
- * 經既有 Operations 由伺服器強制角色（ADMIN／CHECKER），不繞過
- * 職責分離。功能：伺服器資訊（bind／埠／指紋／連線數）、工作站
- * 連線清單與強制登出（ADMIN）、使用者管理（ADMIN）、本地帳套
- * 授權（ADMIN）、備份狀態與觸發備份（CHECKER）、系統伺服器
- * 連結狀態（租戶／版本／更新，唯讀呈現心跳快取）。
+ * 經既有 Operations 由伺服器強制角色，不繞過職責分離（Batch BM
+ * 三層分離，頁籤依登入角色顯示）：會計管理員＝使用者管理＋備份
+ * 狀態；租戶管理員＝工作站連線／強制登出＋本地帳套授權＋工作站
+ * 上限唯讀；CHECKER＝工作站清單／備份。系統連結狀態唯讀呈現
+ * 心跳快取（含上限與目前連線數）。
  *
  * <p>連線設定（bind／port）為伺服器啟動參數，本後台僅呈現伺服器
  * 回報的實際綁定值，修改須調整啟動腳本／環境變數後重啟伺服器。</p>
@@ -49,7 +49,7 @@ public class CustomerAdminApp extends Application {
         TextField hostField = new TextField("::1");
         TextField portField = new TextField("8443");
         TextField userField = new TextField();
-        userField.setPromptText("管理帳號（ADMIN／CHECKER）");
+        userField.setPromptText("管理帳號（會計管理員／租戶管理員／CHECKER）");
         PasswordField passField = new PasswordField();
         passField.setPromptText("密碼");
         Button connectBtn = new Button("連線並登入後台");
@@ -133,13 +133,25 @@ public class CustomerAdminApp extends Application {
     }
 
     private void showMain(Stage stage) {
-        TabPane tabs = new TabPane(
-                new Tab("伺服器資訊", serverInfoTab()),
-                new Tab("工作站連線", workstationTab()),
-                new Tab("使用者", userTab()),
-                new Tab("帳套授權", tenantTab()),
-                new Tab("備份", backupTab()),
-                new Tab("系統連結", systemLinkTab()));
+        // Batch BM：頁籤依角色分流（伺服器仍逐操作強制，隱藏非唯一防線）
+        boolean accountingAdmin = "ACCOUNTING_ADMIN".equals(role);
+        boolean tenantAdmin = "TENANT_ADMIN".equals(role);
+        boolean checker = "CHECKER".equals(role);
+        TabPane tabs = new TabPane();
+        tabs.getTabs().add(new Tab("伺服器資訊", serverInfoTab()));
+        if (tenantAdmin || checker) {
+            tabs.getTabs().add(new Tab("工作站連線", workstationTab()));
+        }
+        if (accountingAdmin) {
+            tabs.getTabs().add(new Tab("使用者", userTab()));
+        }
+        if (tenantAdmin) {
+            tabs.getTabs().add(new Tab("帳套授權", tenantTab()));
+        }
+        if (accountingAdmin || checker) {
+            tabs.getTabs().add(new Tab("備份", backupTab()));
+        }
+        tabs.getTabs().add(new Tab("系統連結", systemLinkTab()));
         tabs.getTabs().forEach(t -> t.setClosable(false));
         BorderPane root = new BorderPane(tabs);
         statusLabel.setText("已登入: " + username + "（" + role + "）");
@@ -174,7 +186,7 @@ public class CustomerAdminApp extends Application {
     private VBox workstationTab() {
         ListView<String> list = new ListView<>();
         Button refresh = new Button("重新整理連線清單");
-        Button force = new Button("強制登出選取使用者（ADMIN）");
+        Button force = new Button("強制登出選取使用者（租戶管理員）");
         refresh.setOnAction(e -> runAsync(() -> {
             Payload p = client.request(Protocol.MSG_WORKSTATION_LIST, Payload.create());
             Platform.runLater(() -> list.setItems(FXCollections.observableArrayList(
@@ -199,7 +211,7 @@ public class CustomerAdminApp extends Application {
 
     private VBox userTab() {
         ListView<String> list = new ListView<>();
-        Button refresh = new Button("重新整理使用者（ADMIN）");
+        Button refresh = new Button("重新整理使用者（會計管理員）");
         refresh.setOnAction(e -> runAsync(() -> {
             Payload p = client.request(Protocol.MSG_USER_LIST, Payload.create());
             Platform.runLater(() -> list.setItems(FXCollections.observableArrayList(
@@ -212,9 +224,9 @@ public class CustomerAdminApp extends Application {
         TextField displayName = new TextField();
         displayName.setPromptText("顯示名稱");
         ComboBox<String> roleBox = new ComboBox<>(FXCollections.observableArrayList(
-                "MAKER", "CHECKER", "ADMIN", "AUDITOR"));
+                "MAKER", "CHECKER", "AUDITOR"));
         roleBox.setValue("MAKER");
-        Button create = new Button("建立使用者（ADMIN）");
+        Button create = new Button("建立使用者（會計管理員）");
         create.setOnAction(e -> runAsync(() -> {
             client.request(Protocol.MSG_USER_CREATE, Payload.create()
                     .putString(Protocol.F_USERNAME, newUser.getText().trim())
@@ -226,7 +238,7 @@ public class CustomerAdminApp extends Application {
                 refresh.fire();
             });
         }));
-        Button toggle = new Button("啟用／停用選取使用者（ADMIN）");
+        Button toggle = new Button("啟用／停用選取使用者（會計管理員）");
         toggle.setOnAction(e -> {
             String sel = list.getSelectionModel().getSelectedItem();
             if (sel == null) return;
@@ -248,7 +260,7 @@ public class CustomerAdminApp extends Application {
 
     private VBox tenantTab() {
         ListView<String> list = new ListView<>();
-        Button refresh = new Button("重新整理帳套授權（ADMIN）");
+        Button refresh = new Button("重新整理帳套授權（租戶管理員）");
         refresh.setOnAction(e -> runAsync(() -> {
             Payload p = client.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create());
             Platform.runLater(() -> list.setItems(FXCollections.observableArrayList(
@@ -343,6 +355,10 @@ public class CustomerAdminApp extends Application {
                         + ":" + p.getLongOr(Operations.F_PORT, -1));
                 lines.add("租戶: " + orDash(p.getString(Operations.F_TENANT_LOCAL_ID))
                         + " 授權狀態: " + orDash(p.getString(SystemServer.F_TENANT_STATUS)));
+                long limit = p.getLongOr(Operations.F_WORKSTATION_LIMIT, 0);
+                lines.add("工作站上限（系統管理員設定，唯讀）: "
+                        + (limit <= 0 ? "不限" : limit + " 台")
+                        + " 目前連線: " + p.getLongOr(Operations.F_SESSION_COUNT, 0) + " 台");
                 lines.add("目前版本: " + orDash(p.getString(SystemServer.F_VERSION))
                         + " 最新版本: " + orDash(p.getString(SystemServer.F_LATEST_VERSION))
                         + (Boolean.TRUE.equals(p.getBool(SystemServer.F_MANDATORY))

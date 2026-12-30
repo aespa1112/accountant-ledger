@@ -99,6 +99,31 @@ public final class CustomerServerMain {
     }
 
     public static void main(String[] args) throws Exception {
+        // Batch BM：首位租戶管理員本機 bootstrap（客戶伺服器主機本機
+        // 執行；須持有節點 token 環境變數作為本機持有證明，密碼經
+        // LEDGER_TENANT_ADMIN_PASSWORD 傳入不入命令列／log。僅尚無
+        // 租戶管理員時允許；不經 socket 暴露。）
+        if (args.length >= 1 && "--create-tenant-admin".equals(args[0])) {
+            if (args.length < 2) {
+                System.err.println("用法: CustomerServerMain --create-tenant-admin <username>");
+                System.exit(2);
+            }
+            String nodeToken = System.getenv("LEDGER_NODE_TOKEN");
+            String password = System.getenv("LEDGER_TENANT_ADMIN_PASSWORD");
+            if (nodeToken == null || nodeToken.isBlank()) {
+                System.err.println("須設定 LEDGER_NODE_TOKEN（節點 token，本機持有證明）");
+                System.exit(2);
+            }
+            if (password == null || password.isBlank()) {
+                System.err.println("須設定 LEDGER_TENANT_ADMIN_PASSWORD（至少 8 字元含字母與數字）");
+                System.exit(2);
+            }
+            new com.ledger.service.AuthService()
+                    .createFirstTenantAdmin(args[1], password, null);
+            System.out.println("已建立首位租戶管理員: " + args[1].trim().toLowerCase()
+                    + "（首次登入強制變更密碼）");
+            return;
+        }
         if (args.length < 3) {
             System.err.println("用法: CustomerServerMain <port> <dbPath> <keyStorePath> [bindAddress]");
             System.exit(2);

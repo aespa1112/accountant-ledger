@@ -86,6 +86,21 @@ public final class SessionContext {
         return !"DEMO".equalsIgnoreCase(env) && !"TEST".equalsIgnoreCase(env);
     }
 
+    /**
+     * 登入畫面是否顯示示範帳號清單：僅 LEDGER_ENV 明確為 DEMO／TEST 時顯示。
+     * 正式模式（PRODUCTION、未設定或其他值）一律隱藏——正式模式只種入
+     * admin（隨機臨時密碼），顯示 amy/bob 等示範帳號只會誤導使用者
+     * （Batch BL，2026-12-30 實機）。純顯示判斷，不影響帳號種入與 Session 行為。
+     */
+    public static boolean shouldShowDemoAccounts() {
+        return shouldShowDemoAccounts(System.getenv("LEDGER_ENV"));
+    }
+
+    /** {@link #shouldShowDemoAccounts()} 的可測試核心：傳入 LEDGER_ENV 值判斷。 */
+    public static boolean shouldShowDemoAccounts(String env) {
+        return "DEMO".equalsIgnoreCase(env) || "TEST".equalsIgnoreCase(env);
+    }
+
     public static boolean isTestMode() {
         if (Boolean.getBoolean("ledger.test")) return true;
         if (testIdentityProviderEnabled) return true;

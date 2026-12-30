@@ -126,6 +126,7 @@ public final class Operations {
     public static final int F_GRACE_STATE = 260;   // string ONLINE/DISABLED/GRACE/EXPIRED/NOT_CONFIGURED
     public static final int F_GRACE_LAST_SUCCESS_AT = 261; // string 上次 ACTIVE 心跳成功 ISO-8601
     public static final int F_GRACE_EXPIRES_AT = 262;      // string 寬限到期 ISO-8601
+    public static final int F_WORKSTATION_LIMIT = 263;     // long 工作站上限快取（BM；0＝不限，唯讀）
 
     private static final int CHUNK_BYTES = 256 * 1024;
     private static final long MAX_UPLOAD_BYTES = 10L * 1024 * 1024;
@@ -287,7 +288,9 @@ public final class Operations {
     }
 
     /**
-     * 客戶伺服器後台操作（Batch AZ，436-438）：ADMIN／CHECKER 唯讀，
+     * 客戶伺服器後台操作（Batch AZ，436-438；BM 三層分離）：伺服器資訊／
+     * 系統連結（含工作站上限唯讀）供會計管理員／租戶管理員／CHECKER，
+     * 備份狀態供會計管理員／CHECKER，皆唯讀，
      * 伺服器強制（MAKER／AUDITOR 拒絕）。僅回狀態呈現資訊，不回傳
      * 密碼、session token、節點 token 或完整檔案路徑；寫入類管理
      * （強制登出、使用者、租戶授權、觸發備份）沿用既有操作與其
@@ -295,7 +298,7 @@ public final class Operations {
      */
     private void registerCustomerAdmin() {
         server.registerHandler(Protocol.MSG_SERVER_INFO, (s, req, confirmed, rid) -> {
-            requireAdminOrCheckerSession(s);
+            requireCustomerAdminOrCheckerSession(s);
             Payload out = Payload.create()
                     .putLong(F_PORT, server.boundPort())
                     .putLong(F_SESSION_COUNT, server.sessionCount())
@@ -318,7 +321,7 @@ public final class Operations {
             return out;
         });
         server.registerHandler(Protocol.MSG_BACKUP_STATUS, (s, req, confirmed, rid) -> {
-            requireAdminOrCheckerSession(s);
+            requireAccountingAdminOrCheckerSession(s);
             var settings = backupService.getScheduleSettings();
             Payload out = Payload.create()
                     .putBool(F_ENABLED, settings.enabled())
@@ -354,10 +357,12 @@ public final class Operations {
             return out;
         });
         server.registerHandler(Protocol.MSG_SYSTEM_LINK_STATUS, (s, req, confirmed, rid) -> {
-            requireAdminOrCheckerSession(s);
+            requireCustomerAdminOrCheckerSession(s);
             var status = server.systemLinkStatus();
             Payload out = Payload.create()
                     .putBool(F_CONFIGURED, status.configured())
+                    .putLong(F_WORKSTATION_LIMIT, status.workstationLimit())
+                    .putLong(F_SESSION_COUNT, server.sessionCount())
                     .putBool(SystemServer.F_MANDATORY, status.mandatory());
             if (status.configured()) {
                 out.putString(F_BIND_ADDRESS, status.host())
@@ -390,8 +395,14 @@ public final class Operations {
         });
     }
 
-    private static void requireAdminOrCheckerSession(CustomerServer.Session s) {
-        if (s.role() != OperatorRole.ADMIN && s.role() != OperatorRole.CHECKER) {
+    private static void requireCustomerAdminOrCheckerSession(CustomerServer.Session s) {
+        if (!s.role().isCustomerAdmin() && s.role() != OperatorRole.CHECKER) {
+            throw new CustomerServer.ForbiddenException("權限不足: " + s.role());
+        }
+    }
+
+    private static void requireAccountingAdminOrCheckerSession(CustomerServer.Session s) {
+        if (s.role() != OperatorRole.ACCOUNTING_ADMIN && s.role() != OperatorRole.CHECKER) {
             throw new CustomerServer.ForbiddenException("權限不足: " + s.role());
         }
     }
@@ -513,10 +524,10 @@ public final class Operations {
             return out;
         });
 
-        // 使用者管理：ADMIN 強制由 AuthService（requireAdmin）；清單亦限 ADMIN
+        // 使用者管理：會計管理員強制由 AuthService；清單亦限會計管理員（BM）
         // （避免非管理員枚舉帳號；service listUsers 本身無角色檢查，故此處把關）。
         server.registerHandler(Protocol.MSG_USER_LIST, (s, req, confirmed, rid) -> {
-            requireAdminSession(s);
+            requireAccountingAdminSession(s);
             Payload out = Payload.create();
             for (var u : authService.listUsers()) {
                 out.putString(F_LINE, u.username() + "|" + clean(u.displayName()) + "|"
@@ -528,7 +539,7 @@ public final class Operations {
             String roleText = upper(req.getString(Protocol.F_ROLE));
             OperatorRole role;
             try {
-                role = OperatorRole.valueOf(roleText);
+                role = OperatorRole.fromStored(roleText);
             } catch (IllegalArgumentException e) {
                 throw new BusinessException("未知角色: " + roleText);
             }
@@ -590,7 +601,7 @@ public final class Operations {
                     .putLong(F_TOTAL_LEN, r.failedCount());
         });
 
-        // 本地租戶授權：ADMIN 強制由 TenantSecurityService。
+        // 本地租戶授權：租戶管理員強制由 TenantSecurityService（BM）。
         // SecurityException 轉 BusinessException 以回 ERR_BUSINESS（不回顯個資）。
         server.registerHandler(Protocol.MSG_TENANT_LIST_LOCAL, (s, req, confirmed, rid) -> {
             Payload out = Payload.create();
@@ -652,9 +663,10 @@ public final class Operations {
                 .putLong(F_YEAR, b.fiscalYear());
     }
 
-    private static void requireAdminSession(CustomerServer.Session s) {
-        if (s.role() != OperatorRole.ADMIN) {
-            throw new CustomerServer.ForbiddenException("權限不足: " + s.role());
+    private static void requireAccountingAdminSession(CustomerServer.Session s) {
+        if (s.role() != OperatorRole.ACCOUNTING_ADMIN) {
+            throw new CustomerServer.ForbiddenException(
+                    "僅會計管理員可查詢人員清單（租戶管理員不得管人員）: " + s.role());
         }
     }
 
