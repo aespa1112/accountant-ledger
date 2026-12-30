@@ -151,6 +151,8 @@ public class SystemTabController {
     @FXML private TextField depreciationUsagePeriodField;
     @FXML private TextField depreciationUsageField;
     @FXML private Button recordUsageButton;
+    @FXML private javafx.scene.control.TextArea batchUsageInputArea;
+    @FXML private Button batchRecordUsageButton;
     @FXML private TextField depreciationUsageReasonField;
     @FXML private Button correctUsageButton;
     @FXML private DatePicker depreciationVoucherDatePicker;
@@ -740,6 +742,46 @@ public class SystemTabController {
             depreciationHint.setText("本期用量格式錯誤，請輸入數字。");
         } catch (Exception e) {
             depreciationHint.setText("登錄用量失敗：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 批次登錄每月用量（BJ 批）：文字區每行「資產編號|YYYY-MM|用量」，
+     * 空行略過；整批交服務層同一交易，任一列失敗整批不寫入。
+     */
+    @FXML
+    public void onBatchRecordUsage() {
+        try {
+            String text = batchUsageInputArea.getText();
+            if (text == null || text.isBlank()) {
+                depreciationHint.setText("請先輸入批次用量（每行：資產編號|YYYY-MM|用量）。");
+                return;
+            }
+            java.util.List<FixedAssetService.UsageBatchEntry> entries = new java.util.ArrayList<>();
+            int lineNo = 0;
+            for (String raw : text.split("\\R")) {
+                lineNo++;
+                String line = raw.trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                String[] parts = line.split("\\|", -1);
+                if (parts.length != 3) {
+                    depreciationHint.setText("批次用量第 " + lineNo + " 行格式錯誤，須為 資產編號|YYYY-MM|用量。");
+                    return;
+                }
+                try {
+                    entries.add(new FixedAssetService.UsageBatchEntry(
+                            parts[0].trim(), parts[1].trim(), new BigDecimal(parts[2].trim())));
+                } catch (NumberFormatException e) {
+                    depreciationHint.setText("批次用量第 " + lineNo + " 行用量格式錯誤，請輸入數字。");
+                    return;
+                }
+            }
+            int count = fixedAssetService.recordUsageBatch(entries, SessionContext.getUser());
+            depreciationHint.setText("已批次登錄用量 " + count + " 列（整批寫入；更正須由 CHECKER 作廢重登）。");
+        } catch (Exception e) {
+            depreciationHint.setText("批次登錄用量失敗（整批未寫入）：" + e.getMessage());
         }
     }
 

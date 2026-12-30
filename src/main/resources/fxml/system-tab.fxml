@@ -143,6 +143,12 @@
     </HBox>
     <Label text="批次折舊結果（已建立草稿／跳過資產與原因）:"/>
     <ListView fx:id="batchDepreciationResultList" prefHeight="90"/>
+    <Label text="批次登錄每月用量（BJ 批，每行一列：資產編號|折舊月份YYYY-MM|用量，整批同一交易、任一列失敗整批不寫入）:" wrapText="true"/>
+    <TextArea fx:id="batchUsageInputArea" prefRowCount="4" promptText="FA-001|2026-02|100&#10;FA-002|2026-02|40"/>
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Button fx:id="batchRecordUsageButton" text="批次登錄用量（整批）"
+                onAction="#onBatchRecordUsage" styleClass="button-success"/>
+    </HBox>
     <ListView fx:id="depreciationUsageList" prefHeight="90"/>
     <Label fx:id="depreciationHint" text="" style="-fx-text-fill: #64748b;" wrapText="true"/>
     <Separator/>

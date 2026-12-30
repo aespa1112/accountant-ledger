@@ -981,6 +981,77 @@ throw new BusinessException("資料庫操作異常: " + e.getMessage(), e);
 }
 }
 
+/** 批次用量登錄一列（BJ 批）：資產編號、折舊月份 YYYY-MM、本期用量。 */
+public record UsageBatchEntry(String assetCode, String periodYearMonth, BigDecimal usage) {
+}
+
+/**
+ * 批次登錄每月用量（BJ 批）：多資產／多月份一次登錄，整批同一交易，
+ * 任一列不合法（非 ACTIVE、非用量型、用量 <= 0、同批重複資產＋月份、
+ * 該月已有有效用量列）整批拒絕、不寫入任何一列，避免半套用量歷史。
+ * 逐列驗證規則與 recordUsage 相同；登錄本身不建立傳票。
+ *
+ * @return 實際登錄列數
+ */
+public int recordUsageBatch(List<UsageBatchEntry> entries, String operator) {
+if (entries == null || entries.isEmpty()) {
+throw new BusinessException("批次用量登錄至少須一列");
+}
+String normOp = SessionContext.resolveOperator(operator);
+if (normOp == null || normOp.isBlank()) {
+throw new BusinessException("用量登錄者不可為空");
+}
+java.util.Set<String> seen = new java.util.HashSet<>();
+for (UsageBatchEntry e : entries) {
+String code = requireAssetCode(e.assetCode());
+String period = AdjustmentService.requirePeriodYearMonth(e.periodYearMonth());
+if (e.usage() == null || e.usage().compareTo(BigDecimal.ZERO) <= 0) {
+throw new BusinessException("資產 " + code + " 本期用量必須大於零: " + e.usage());
+}
+if (!seen.add(code + "|" + period)) {
+throw new BusinessException("批次用量登錄重複列：資產 " + code + " " + period);
+}
+}
+try (Connection conn = DbManager.get()) {
+boolean originAutoCommit = conn.getAutoCommit();
+conn.setAutoCommit(false);
+try {
+for (UsageBatchEntry e : entries) {
+String code = requireAssetCode(e.assetCode());
+String period = AdjustmentService.requirePeriodYearMonth(e.periodYearMonth());
+FixedAsset asset = loadAsset(conn, code);
+if (!asset.isActive()) {
+throw new BusinessException("資產 " + code + " 目前狀態為 " + asset.status()
++ "，僅 ACTIVE 資產可登錄用量");
+}
+List<AdjustmentService.DepreciationMethodChange> history =
+AdjustmentService.loadDepreciationMethodHistory(conn, code);
+FixedAsset.DepreciationMethod effective = AdjustmentService.resolveMethodAt(
+history, asset.depreciationMethodEnum(), period + "-01");
+if (!effective.isUsageBased()) {
+throw new BusinessException("資產 " + code + " 於 " + period + " 採"
++ effective.chineseName() + "，非用量型方法不得登錄用量");
+}
+Long persisted = effective == FixedAsset.DepreciationMethod.UNITS_OF_PRODUCTION
+? asset.estimatedTotalUnits() : asset.estimatedTotalHours();
+AdjustmentService.recordDepreciationUsage(conn, code, period, e.usage(),
+persisted == null ? null : BigDecimal.valueOf(persisted), null, normOp);
+}
+conn.commit();
+return entries.size();
+} catch (Exception e) {
+conn.rollback();
+if (e instanceof BusinessException be) {
+throw be;
+}
+throw new BusinessException("批次登錄用量失敗（整批未寫入）: " + e.getMessage(), e);
+} finally {
+conn.setAutoCommit(originAutoCommit);
+}
+} catch (SQLException e) {
+throw new BusinessException("資料庫操作異常: " + e.getMessage(), e);
+}
+}
 /** 列出資產的每月用量歷史有效列（僅 ACTIVE，依折舊月份升冪；未登錄者為空表）。 */
 public List<AdjustmentService.DepreciationUsage> listUsageHistory(String assetCode) {
 String code = requireAssetCode(assetCode);
