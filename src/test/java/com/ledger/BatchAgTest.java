@@ -149,7 +149,7 @@ public class BatchAgTest {
         assertEquals(14, settings.retentionCount());
 
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn), "AG 批不升 schema（現行 v17，AQ 批）");
+            assertEquals(18, DbManager.getSchemaVersion(conn), "AG 批不升 schema（現行 v18，BM 批）");
         }
     }
 
@@ -190,7 +190,7 @@ public class BatchAgTest {
     }
 
     @Test
-    @DisplayName("AG04/BG: 既有帳套升級路徑（v15→v17）補齊缺失預設鍵")
+    @DisplayName("AG04/BG: 既有帳套升級路徑（v15→v18）補齊缺失預設鍵")
     void testAG04_UpgradePathBackfillsDefaults() throws SQLException {
         deleteAgMetaKeys();
         try (Connection conn = DbManager.get(); Statement st = conn.createStatement()) {
@@ -201,7 +201,7 @@ public class BatchAgTest {
         reopenDatabase();
 
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn), "升級應完成至 v17");
+            assertEquals(18, DbManager.getSchemaVersion(conn), "升級應完成至 v18");
         }
         assertEquals("WARN", metaValue("attachment_rule_mode"));
         assertEquals("true", metaValue("backup_schedule_enabled"));

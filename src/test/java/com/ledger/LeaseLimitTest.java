@@ -221,11 +221,11 @@ public class LeaseLimitTest {
 
         // 服務路徑：輔助連線為短暫持有，操作後計數回到基準（不洩漏）。
         String tenantId = "lease_aux_tenant";
-        TenantSecurityService.grant(tenantId, "lease_test", "Admin");
+        TenantSecurityService.grant(tenantId, "lease_test", "TenantAdmin");
         try {
             assertTrue(TenantSecurityService.isAuthorized(tenantId));
         } finally {
-            TenantSecurityService.revoke(tenantId, "Admin");
+            TenantSecurityService.revoke(tenantId, "TenantAdmin");
         }
         assertEquals(tenantAuthBase,
                 DbManager.getActiveLeaseCountByKind(DbManager.LeaseKind.TENANT_AUTH),

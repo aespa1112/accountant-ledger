@@ -35,6 +35,21 @@ public class App extends Application {
     }
 
     public static void main(String[] args) {
+        // Batch BM：桌面單機首位租戶管理員本機建立（同機執行；
+        // 密碼經 LEDGER_TENANT_ADMIN_PASSWORD 傳入，不入命令列／log。
+        // 僅尚無租戶管理員時允許；桌面單機不執行工作站上限。）
+        if (args.length >= 2 && "--create-tenant-admin".equals(args[0])) {
+            String password = System.getenv("LEDGER_TENANT_ADMIN_PASSWORD");
+            if (password == null || password.isBlank()) {
+                System.err.println("須設定 LEDGER_TENANT_ADMIN_PASSWORD（至少 8 字元含字母與數字）");
+                System.exit(2);
+            }
+            new com.ledger.service.AuthService()
+                    .createFirstTenantAdmin(args[1], password, null);
+            System.out.println("已建立首位租戶管理員: " + args[1].trim().toLowerCase()
+                    + "（首次登入強制變更密碼）");
+            return;
+        }
         launch(args);
     }
 }

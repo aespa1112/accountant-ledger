@@ -94,8 +94,8 @@ public class TenantPathAuthorizationTest {
 
     /** 以已授權身分建立 legacy 租戶庫（內部 client_id = TENANT），完成後切回 HOME。 */
     private void createTenantLegacyDb() throws Exception {
-        TenantSecurityService.grant(TENANT, "b1 test", "Admin");
-        TenantSecurityService.grantUser("amy", TENANT, "Admin");
+        TenantSecurityService.grant(TENANT, "b1 test", "TenantAdmin");
+        TenantSecurityService.grantUser("amy", TENANT, "TenantAdmin");
         DbManager.switchDatabase(TENANT_DB);
         try (Connection c = DbManager.get();
              Statement st = c.createStatement()) {
@@ -108,7 +108,7 @@ public class TenantPathAuthorizationTest {
     @DisplayName("B1-01 未授權使用者 switchDatabase 開已註冊租戶 legacy 庫被拒，現行帳套與連線不受影響")
     void unauthorizedSwitchDeniedAndCurrentUnchanged() throws Exception {
         createTenantLegacyDb();
-        TenantSecurityService.revokeUser("amy", TENANT, "Admin");
+        TenantSecurityService.revokeUser("amy", TENANT, "TenantAdmin");
         assertEquals(HOME_DB, DbManager.getCurrentDbPath());
         try (Connection existing = DbManager.get()) {
             SecurityException e = assertThrows(SecurityException.class,
@@ -135,10 +135,10 @@ public class TenantPathAuthorizationTest {
             assertFalse(c.isClosed());
         }
         // 撤銷個人授權後，即使帳套已切換，後續 get() 亦須拒絕。
-        TenantSecurityService.revokeUser("amy", TENANT, "Admin");
+        TenantSecurityService.revokeUser("amy", TENANT, "TenantAdmin");
         assertThrows(SecurityException.class, DbManager::get);
         // 重新核發後恢復。
-        TenantSecurityService.grantUser("amy", TENANT, "Admin");
+        TenantSecurityService.grantUser("amy", TENANT, "TenantAdmin");
         try (Connection c = DbManager.get()) {
             assertFalse(c.isClosed());
         }
@@ -155,7 +155,7 @@ public class TenantPathAuthorizationTest {
         assertTrue(e.getMessage().contains(TENANT), e.getMessage());
         assertEquals(HOME_DB, DbManager.getCurrentDbPath());
         // ADMIN 取得個人授權後即可開啟（與一般使用者相同規則）。
-        TenantSecurityService.grantUser("admin", TENANT, "Admin");
+        TenantSecurityService.grantUser("admin", TENANT, "TenantAdmin");
         DbManager.switchDatabase(TENANT_DB);
         assertEquals(TENANT_DB, DbManager.getCurrentDbPath());
         SessionContext.enableTestIdentityProvider("Amy");
@@ -185,14 +185,14 @@ public class TenantPathAuthorizationTest {
         createTenantLegacyDb();
         Path renamed = Paths.get("data/test_tpa_renamed.db");
         Files.copy(Paths.get(TENANT_DB), renamed);
-        TenantSecurityService.revokeUser("amy", TENANT, "Admin");
+        TenantSecurityService.revokeUser("amy", TENANT, "TenantAdmin");
         SecurityException e = assertThrows(SecurityException.class,
                 () -> DbManager.switchDatabase(renamed.toString()));
         assertTrue(e.getMessage().contains(TENANT),
                 "應以內部 client_id 辨識出租戶：" + e.getMessage());
         assertEquals(HOME_DB, DbManager.getCurrentDbPath());
         // 取得授權後改名複本可開啟。
-        TenantSecurityService.grantUser("amy", TENANT, "Admin");
+        TenantSecurityService.grantUser("amy", TENANT, "TenantAdmin");
         DbManager.switchDatabase(renamed.toString());
         assertEquals(renamed.toString(), DbManager.getCurrentDbPath());
         DbManager.switchDatabase(HOME_DB);
@@ -201,7 +201,7 @@ public class TenantPathAuthorizationTest {
     @Test
     @DisplayName("B1-06 新建帳套檔名對應已註冊租戶時未授權被拒且不建立檔案")
     void newFileWithRegisteredTenantNameDenied() {
-        TenantSecurityService.grant("b1_newtenant", "b1 test", "Admin");
+        TenantSecurityService.grant("b1_newtenant", "b1 test", "TenantAdmin");
         Path target = Paths.get("data/b1_newtenant.db");
         assertFalse(Files.exists(target));
         assertThrows(SecurityException.class,
@@ -214,9 +214,9 @@ public class TenantPathAuthorizationTest {
     @DisplayName("B1-07 getForDb 開已註冊租戶 legacy 庫同受兩層授權管制")
     void getForDbGated() throws Exception {
         createTenantLegacyDb();
-        TenantSecurityService.revokeUser("amy", TENANT, "Admin");
+        TenantSecurityService.revokeUser("amy", TENANT, "TenantAdmin");
         assertThrows(SecurityException.class, () -> DbManager.getForDb(TENANT_DB));
-        TenantSecurityService.grantUser("amy", TENANT, "Admin");
+        TenantSecurityService.grantUser("amy", TENANT, "TenantAdmin");
         try (Connection c = DbManager.getForDb(TENANT_DB)) {
             assertFalse(c.isClosed());
         }
@@ -226,7 +226,7 @@ public class TenantPathAuthorizationTest {
     @DisplayName("B1-08 tenant_acl 已停用的租戶庫仍受管制（不得降格為非租戶庫放行）")
     void disabledTenantStillGated() throws Exception {
         createTenantLegacyDb();
-        TenantSecurityService.revoke(TENANT, "Admin");
+        TenantSecurityService.revoke(TENANT, "TenantAdmin");
         // 即使 Amy 仍持有個人授權，tenant_acl 停用即拒絕。
         assertThrows(SecurityException.class, () -> DbManager.switchDatabase(TENANT_DB));
         assertEquals(HOME_DB, DbManager.getCurrentDbPath());
@@ -255,14 +255,14 @@ public class TenantPathAuthorizationTest {
         assertTrue(be.getMessage().contains(TENANT), be.getMessage());
 
         // Bob 取得授權後備份成功。
-        TenantSecurityService.grantUser("bob", TENANT, "Admin");
+        TenantSecurityService.grantUser("bob", TENANT, "TenantAdmin");
         Path backupFile = backupService.backup(Paths.get(TENANT_DB), backupDir, "Bob");
         assertTrue(Files.exists(backupFile));
         DbManager.switchDatabase(HOME_DB);
 
         // 撤銷 Bob 授權後，還原到未註冊路徑亦被拒（來源內部身分為租戶），
         // 且在覆蓋目標前拒絕：目標檔不建立。
-        TenantSecurityService.revokeUser("bob", TENANT, "Admin");
+        TenantSecurityService.revokeUser("bob", TENANT, "TenantAdmin");
         Path target = Paths.get("data/test_tpa_restore_target.db");
         assertFalse(Files.exists(target));
         BusinessException be2 = assertThrows(BusinessException.class,
@@ -272,7 +272,7 @@ public class TenantPathAuthorizationTest {
         assertEquals(HOME_DB, DbManager.getCurrentDbPath());
 
         // Bob 重新取得授權且以 Bob 身分操作，還原成功並可開啟。
-        TenantSecurityService.grantUser("bob", TENANT, "Admin");
+        TenantSecurityService.grantUser("bob", TENANT, "TenantAdmin");
         SessionContext.enableTestIdentityProvider("Bob");
         backupService.restore(backupFile, target, "Bob");
         assertEquals(target.toString(), DbManager.getCurrentDbPath());

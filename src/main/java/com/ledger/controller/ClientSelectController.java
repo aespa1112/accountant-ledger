@@ -35,7 +35,7 @@ public class ClientSelectController {
     @FXML
     public void initialize() {
         // 管理員不可進入帳套選擇／會計系統，導回管理畫面
-        if (authService.isAdmin(SessionContext.getUser())) {
+        if (authService.isCustomerAdmin(SessionContext.getUser())) {
             javafx.application.Platform.runLater(this::redirectAdminToPanel);
             return;
         }
@@ -82,9 +82,8 @@ public class ClientSelectController {
             Parent root = loader.load();
             Stage stage = (Stage) clientList.getScene().getWindow();
             stage.setTitle("系統管理員 — 人員帳號管理");
-            stage.setScene(new Scene(root, 760, 780));
+            WindowSizing.setSceneFitted(stage, root, 760, 780);
             stage.setResizable(true);
-            stage.centerOnScreen();
         } catch (Exception e) {
             if (errorLabel != null) {
                 errorLabel.setText("管理員不可進入會計系統");
@@ -94,7 +93,7 @@ public class ClientSelectController {
 
     @FXML
     public void onAddClient() {
-        if (authService.isAdmin(SessionContext.getUser())) {
+        if (authService.isCustomerAdmin(SessionContext.getUser())) {
             errorLabel.setText("管理員不可操作帳套");
             return;
         }
@@ -130,7 +129,7 @@ public class ClientSelectController {
 
     @FXML
     public void onEnter() {
-        if (authService.isAdmin(SessionContext.getUser())) {
+        if (authService.isCustomerAdmin(SessionContext.getUser())) {
             errorLabel.setText("管理員不可進入會計系統，僅能管理人員帳號");
             return;
         }
@@ -159,9 +158,9 @@ public class ClientSelectController {
             Parent root = loader.load();
             Stage stage = (Stage) clientList.getScene().getWindow();
             stage.setTitle("會計師專業記帳系統 — " + selected);
-            stage.setScene(new Scene(root, 1180, 800));
+            // BL 批：配合螢幕可視範圍（95% 上限），避免縮放下右側裁切
+            WindowSizing.setSceneFitted(stage, root, 1180, 800);
             stage.setResizable(true);
-            stage.centerOnScreen();
         } catch (Exception e) {
             errorLabel.setText("開啟帳套失敗：" + e.getMessage());
         }

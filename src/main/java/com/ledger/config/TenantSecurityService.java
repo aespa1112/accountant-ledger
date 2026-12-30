@@ -28,8 +28,9 @@ import java.util.logging.Logger;
  * 兩層授權（2026-12-10，leftover-r13-items）：開啟租戶庫須同時通過
  * {@code tenant_acl}（租戶層級）與 {@code user_tenants}（使用者層級）——
  * 使用者必須同時持有租戶 ACL 項目與個人授權，缺一即拒絕（fail-closed）。
- * 個人授權僅能由 ADMIN 核發／撤銷（職責分離：ADMIN 僅限人員／租戶管理，
- * 依既有 SoD 白名單；ADMIN 本人開啟租戶庫亦須持有個人授權，不另設例外）。
+ * 個人授權僅能由租戶管理員（TENANT_ADMIN，Batch BM）核發／撤銷
+ * （職責分離：租戶管理員僅限租戶授權／工作站，會計管理員僅限人員；
+ * 管理員本人開啟租戶庫亦須持有個人授權，不另設例外）。
  * 授權資料與 tenant_acl 同存於 tenant_auth.db，租戶庫本身無法影響授權決策。
  * <p>
  * 連線經 {@link DbManager#openAuxiliaryLease} 輔助租賃記帳（H2，kind=
@@ -55,10 +56,10 @@ public final class TenantSecurityService {
     /**
      * 全新授權庫（tenant_acl 為空）時種入的預設租戶：僅 demo 與
      * client_a（legacy default）。Q 批起不再種入 tenant_alpha／
-     * tenant_beta 測試租戶——新租戶一律由 ADMIN 明確註冊／授權
+     * tenant_beta 測試租戶——新租戶一律由租戶管理員明確註冊／授權
      * （registerTenant／grant）。既有授權庫已種入的 alpha／beta 列
      * 不自動刪除（無法區分種子列與日後合法授權同名租戶，刪除會
-     * 逕行撤銷可能正在使用的授權）；如確認不再使用，由 ADMIN 以
+     * 逕行撤銷可能正在使用的授權）；如確認不再使用，由租戶管理員以
      * revoke 停用。tenant_auth.db 為獨立系統庫、不在帳套 schema
      * 版本（CURRENT_SCHEMA_VERSION）管轄內，本變更不升 schema。
      */
@@ -101,6 +102,14 @@ public final class TenantSecurityService {
                         "  granted_by TEXT NOT NULL," +
                         "  granted_at TEXT NOT NULL DEFAULT (datetime('now'))," +
                         "  PRIMARY KEY (username, tenant_id)" +
+                        ")");
+                // Batch BM：工作站上限本機唯讀快取（系統管理員於系統
+                // 伺服器設定，經心跳下發；本表僅快取，租戶管理員唯讀）。
+                st.execute(
+                        "CREATE TABLE IF NOT EXISTS workstation_limit_cache (" +
+                        "  tenant_id TEXT PRIMARY KEY NOT NULL," +
+                        "  max_workstations INTEGER NOT NULL DEFAULT 0," +
+                        "  updated_at TEXT NOT NULL DEFAULT (datetime('now'))" +
                         ")");
                 st.execute(
                         "CREATE TABLE IF NOT EXISTS tenant_auth_audit (" +
@@ -221,13 +230,13 @@ public final class TenantSecurityService {
     }
 
     // =========================================================================
-    // 使用者層級授權（user_tenants）：僅 ADMIN 可核發／撤銷
+    // 使用者層級授權（user_tenants）：僅租戶管理員可核發／撤銷
     // =========================================================================
 
     /**
      * 核發使用者對指定租戶的個人授權（INSERT OR UPSERT，可重複核發以恢復撤銷）。
-     * 僅 ADMIN 可執行（職責分離：ADMIN 僅限人員／租戶管理）；grantedBy 須為
-     * 目前可解析的操作人且角色為 ADMIN（正式環境須與登入身分一致，否則
+     * 僅租戶管理員可執行（Batch BM 職責分離）；grantedBy 須為
+     * 目前可解析的操作人且角色為 TENANT_ADMIN（正式環境須與登入身分一致，否則
      * SessionContext.resolveOperator 會以「身分不符」拒絕）。被授權使用者須為
      * 已知操作人（OperatorRole 白名單），租戶須已在 tenant_acl 且為啟用狀態，
      * 否則拒絕（不得對未授權租戶預先發放個人授權）。
@@ -237,7 +246,7 @@ public final class TenantSecurityService {
             throw new SecurityException("Cannot grant user: auth system unhealthy");
         }
         String normBy = SessionContext.resolveOperator(grantedBy);
-        SessionContext.requireOperatorRole(normBy, OperatorRole.ADMIN);
+        SessionContext.requireOperatorRole(normBy, OperatorRole.TENANT_ADMIN);
         String canonicalTenant = TenantPathResolver.normalizeTenantId(tenantId);
         String normUser = normalizeGrantedUsername(username);
         requireAuthorized(canonicalTenant);
@@ -257,14 +266,14 @@ public final class TenantSecurityService {
 
     /**
      * 撤銷使用者對指定租戶的個人授權（軟撤銷：列保留、enabled=0，可再核發恢復）。
-     * 僅 ADMIN 可執行（與核發相同之職責分離規則）。
+     * 僅租戶管理員可執行（與核發相同之職責分離規則）。
      */
     public static synchronized void revokeUser(String username, String tenantId, String revokedBy) {
         if (!isHealthy()) {
             throw new SecurityException("Cannot revoke user: auth system unhealthy");
         }
         String normBy = SessionContext.resolveOperator(revokedBy);
-        SessionContext.requireOperatorRole(normBy, OperatorRole.ADMIN);
+        SessionContext.requireOperatorRole(normBy, OperatorRole.TENANT_ADMIN);
         String canonicalTenant = TenantPathResolver.normalizeTenantId(tenantId);
         String normUser = normalizeGrantedUsername(username);
         try (Connection conn = DbManager.openAuxiliaryLease(AUTH_DB_PATH, DbManager.LeaseKind.TENANT_AUTH);
@@ -313,7 +322,7 @@ public final class TenantSecurityService {
     /**
      * 列出使用者目前持有有效個人授權的租戶（查詢失敗時回傳空清單）。
      * 內部實作（G3）：不對外公開，外部查詢一律經
-     * {@link #listUserTenants(String, String)} 的 ADMIN 檢查。
+     * {@link #listUserTenants(String, String)} 的租戶管理員檢查。
      */
     private static List<String> listUserTenantsInternal(String username) {
         List<String> result = new ArrayList<>();
@@ -384,14 +393,14 @@ public final class TenantSecurityService {
     }
 
     /**
-     * 低階租戶 ACL 寫入（註冊／重新啟用租戶）。僅 ADMIN 可執行
+     * 低階租戶 ACL 寫入（註冊／重新啟用租戶）。僅租戶管理員可執行
      * （D 批，2026-12-13：補上與正式路徑一致的角色檢查，操作者經
      * {@link SessionContext#resolveOperator} 解析，正式環境須與登入
      * 身分一致）。無 UI 呼叫端，正式註冊仍建議經
      * {@link #registerTenant}（另自動核發操作者個人授權）。
      */
     public static synchronized void grant(String tenantId, String note, String operator) {
-        requireAdminOperator(operator);
+        requireTenantAdminOperator(operator);
         if (!isHealthy()) {
             throw new SecurityException("Cannot grant: auth system unhealthy");
         }
@@ -410,11 +419,11 @@ public final class TenantSecurityService {
     }
 
     /**
-     * 低階租戶 ACL 停用。僅 ADMIN 可執行（同 {@link #grant} 說明，
+     * 低階租戶 ACL 停用。僅租戶管理員可執行（同 {@link #grant} 說明，
      * D 批補角色檢查）。無 UI 呼叫端。
      */
     public static synchronized void revoke(String tenantId, String operator) {
-        requireAdminOperator(operator);
+        requireTenantAdminOperator(operator);
         if (!isHealthy()) {
             throw new SecurityException("Cannot revoke: auth system unhealthy");
         }
@@ -432,7 +441,7 @@ public final class TenantSecurityService {
 
 
     // =========================================================================
-    // 租戶註冊與授權管理（B2，2026-12-12）：ADMIN 專屬，供 Admin UI 使用
+    // 租戶註冊與授權管理（B2，2026-12-12；BM 起租戶管理員專屬）
     // =========================================================================
 
     /** 已註冊租戶一列（tenant_acl）。 */
@@ -443,30 +452,30 @@ public final class TenantSecurityService {
     public record UserGrant(String username, String tenantId, String grantedBy, String grantedAt) {
     }
 
-    /** 解析操作者並強制 ADMIN 角色（職責分離：ADMIN 僅限人員／租戶管理）。 */
-    private static String requireAdminOperator(String operator) {
+    /** 解析操作者並強制 TENANT_ADMIN 角色（Batch BM：會計管理員不得管租戶授權）。 */
+    private static String requireTenantAdminOperator(String operator) {
         String norm = SessionContext.resolveOperator(operator);
-        SessionContext.requireOperatorRole(norm, OperatorRole.ADMIN);
+        SessionContext.requireOperatorRole(norm, OperatorRole.TENANT_ADMIN);
         return norm;
     }
 
     /**
      * 註冊租戶（寫入／重新啟用 tenant_acl）並自動核發操作者本人的
-     * user_tenants 個人授權。僅 ADMIN 可執行；不做 blanket seed grants，
-     * 其他使用者仍須由 ADMIN 逐一核發（{@link #grantUser}）。
+     * user_tenants 個人授權。僅租戶管理員可執行；不做 blanket seed grants，
+     * 其他使用者仍須由租戶管理員逐一核發（{@link #grantUser}）。
      * 租戶已註冊但已停用時，註冊將其重新啟用。回傳正規化 tenant_id。
      */
     public static synchronized String registerTenant(String tenantId, String note, String operator) {
-        String normOp = requireAdminOperator(operator);
+        String normOp = requireTenantAdminOperator(operator);
         String canonical = TenantPathResolver.normalizeTenantId(tenantId);
         grant(canonical, note, normOp);
         grantUser(normOp, canonical, normOp);
         return canonical;
     }
 
-    /** 列出全部已註冊租戶（含停用者）。僅 ADMIN 可查詢。 */
+    /** 列出全部已註冊租戶（含停用者）。僅租戶管理員可查詢。 */
     public static List<TenantRegistration> listTenantRegistrations(String operator) {
-        requireAdminOperator(operator);
+        requireTenantAdminOperator(operator);
         if (!isHealthy()) {
             throw new SecurityException("Cannot list tenants: auth system unhealthy");
         }
@@ -484,9 +493,9 @@ public final class TenantSecurityService {
         return result;
     }
 
-    /** 列出全部有效個人授權（enabled=1）。僅 ADMIN 可查詢。 */
+    /** 列出全部有效個人授權（enabled=1）。僅租戶管理員可查詢。 */
     public static List<UserGrant> listAllUserGrants(String operator) {
-        requireAdminOperator(operator);
+        requireTenantAdminOperator(operator);
         if (!isHealthy()) {
             throw new SecurityException("Cannot list user grants: auth system unhealthy");
         }
@@ -507,11 +516,11 @@ public final class TenantSecurityService {
     }
 
     /**
-     * 列出指定使用者持有有效個人授權的租戶。僅 ADMIN 可查詢
+     * 列出指定使用者持有有效個人授權的租戶。僅租戶管理員可查詢
      * （UI 入口；無角色檢查的內部實作已收斂為 private，G3）。
      */
     public static List<String> listUserTenants(String username, String operator) {
-        requireAdminOperator(operator);
+        requireTenantAdminOperator(operator);
         return listUserTenantsInternal(username);
     }
 
@@ -533,15 +542,15 @@ public final class TenantSecurityService {
     }
 
     /**
-     * 一鍵清理舊種子測試租戶殘留（BJ 批）：僅 ADMIN，停用 tenant_acl 中
+     * 一鍵清理舊種子測試租戶殘留（BJ 批）：僅租戶管理員，停用 tenant_acl 中
      * tenant_alpha／tenant_beta 列（enabled=0）及其全部 user_tenants 個人
      * 授權，並於 tenant_auth_audit 寫入一列 audit（操作者＋停用列數）。
-     * 不刪除任何列、不動帳套資料檔；日後如需恢復，ADMIN 以 registerTenant
+     * 不刪除任何列、不動帳套資料檔；日後如需恢復，租戶管理員以 registerTenant
      * 重新啟用並逐一核發個人授權。冪等：無殘留時回傳 0／0 且仍寫 audit。
      * 其他租戶（含 demo／client_a 與合法註冊租戶）完全不受影響。
      */
     public static synchronized LegacyTenantCleanupResult cleanupLegacyTestTenants(String operator) {
-        String normOp = requireAdminOperator(operator);
+        String normOp = requireTenantAdminOperator(operator);
         if (!isHealthy()) {
             throw new SecurityException("Cannot cleanup legacy tenants: auth system unhealthy");
         }
@@ -586,6 +595,103 @@ public final class TenantSecurityService {
             throw new SecurityException("Failed to cleanup legacy tenants: " + e.getMessage(), e);
         }
     }
+    // =========================================================================
+    // 工作站上限唯讀快取（Batch BM）：系統管理員設定、系統伺服器下發，
+    // 客戶伺服器快取於 tenant_auth.db 並於工作站登入時執行；租戶
+    // 管理員僅能查詢顯示，不得經本服務修改（無寫入 API 對外開放給
+    // 租戶管理員，寫入僅由系統連結心跳路徑呼叫）。
+    // =========================================================================
+
+    /**
+     * 更新上限快取（系統連結心跳路徑專用）：值變更時寫
+     * tenant_auth_audit（WORKSTATION_LIMIT_CACHE）。limit 須 >= 0
+     * （0＝不限）。回傳是否變更。
+     */
+    public static synchronized boolean updateWorkstationLimitCache(
+            String tenantId, int limit, String source) {
+        if (limit < 0) {
+            throw new SecurityException("工作站上限不可為負數: " + limit);
+        }
+        if (!isHealthy()) {
+            throw new SecurityException("Cannot cache workstation limit: auth system unhealthy");
+        }
+        String canonical = TenantPathResolver.normalizeTenantId(tenantId);
+        int previous = workstationLimitCache(canonical);
+        if (previous == limit) return false;
+        try (Connection conn = DbManager.openAuxiliaryLease(AUTH_DB_PATH, DbManager.LeaseKind.TENANT_AUTH)) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO workstation_limit_cache(tenant_id, max_workstations, updated_at) "
+                            + "VALUES (?,?,datetime('now')) "
+                            + "ON CONFLICT(tenant_id) DO UPDATE SET "
+                            + "max_workstations = excluded.max_workstations, "
+                            + "updated_at = datetime('now')")) {
+                ps.setString(1, canonical);
+                ps.setInt(2, limit);
+                ps.executeUpdate();
+            }
+            insertAudit(conn, "WORKSTATION_LIMIT_CACHE",
+                    "tenant=" + canonical + " limit " + previous + " -> " + limit
+                            + " source=" + (source == null ? "system-link" : source),
+                    "system-link");
+        } catch (SQLException e) {
+            throw new SecurityException("Failed to cache workstation limit: " + e.getMessage(), e);
+        }
+        return true;
+    }
+
+    /** 讀取上限快取（無快取／查詢失敗回 0＝不限；執行點另以記憶體值為準）。 */
+    public static int workstationLimitCache(String tenantId) {
+        if (!isHealthy()) return 0;
+        String canonical;
+        try {
+            canonical = TenantPathResolver.normalizeTenantId(tenantId);
+        } catch (Exception e) {
+            return 0;
+        }
+        try (Connection conn = DbManager.openAuxiliaryLease(AUTH_DB_PATH, DbManager.LeaseKind.TENANT_AUTH);
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT max_workstations FROM workstation_limit_cache WHERE tenant_id = ?")) {
+            ps.setString(1, canonical);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Math.max(0, rs.getInt(1)) : 0;
+            }
+        } catch (SQLException e) {
+            LOG.log(Level.SEVERE, "Workstation limit cache query failed", e);
+            return 0;
+        }
+    }
+
+    /** 超限拒絕審計（tenant_auth_audit；寫入失敗僅 log，不阻擋拒絕本身）。 */
+    public static void recordWorkstationLimitRejection(
+            String tenantId, String username, int limit, int currentSessions) {
+        if (!isHealthy()) return;
+        try (Connection conn = DbManager.openAuxiliaryLease(AUTH_DB_PATH, DbManager.LeaseKind.TENANT_AUTH)) {
+            insertAudit(conn, "WORKSTATION_LIMIT_REJECTED",
+                    "tenant=" + tenantId + " user=" + username
+                            + " limit=" + limit + " current=" + currentSessions,
+                    username == null ? "unknown" : username);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "超限拒絕審計寫入失敗（拒絕已執行）: " + e.getMessage());
+        }
+    }
+
+    private static void insertAudit(Connection conn, String action, String detail,
+                                    String operator) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS tenant_auth_audit ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, "
+                    + "detail TEXT NOT NULL, operator TEXT NOT NULL, "
+                    + "created_at TEXT NOT NULL DEFAULT (datetime('now')))");
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO tenant_auth_audit(action, detail, operator) VALUES (?,?,?)")) {
+            ps.setString(1, action);
+            ps.setString(2, detail);
+            ps.setString(3, operator);
+            ps.executeUpdate();
+        }
+    }
+
     public static void resetForTest() {
         initialized.set(false);
         healthy.set(false);

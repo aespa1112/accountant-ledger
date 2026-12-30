@@ -137,7 +137,7 @@
 | 組 | 對應 service | 代表操作 |
 |---|---|---|
 | 連線／認證 | AuthService、SessionContext | HELLO（版本協商）、LOGIN、LOGOUT、HEARTBEAT、SESSION_EXPIRED 推送 |
-| 租戶／使用者 | TenantSecurityService、AuthService | 選帳套、使用者管理（ADMIN）、租戶授權授予／撤銷 |
+| 租戶／使用者 | TenantSecurityService、AuthService | 選帳套、使用者管理（會計管理員）、租戶授權授予／撤銷（租戶管理員） |
 | 傳票 | VoucherService、VoucherCommandService、AdjustmentService | 草稿建立／修改／作廢、過帳、沖銷、調整草稿、逾期草稿查詢、傳票查詢 |
 | 科目／期初 | AccountService、OpeningBalanceService | 科目查詢／維護、期初餘額 |
 | 期間／結帳 | ClosingService、YearEndClosingService | 期間鎖定／解鎖、年結、重開 |
@@ -373,7 +373,7 @@ javac/JUnit 驗證方式不變（Maven Central 不可用）。
 | 8 | 版本不一致 | 強制升級工作站／相容模式 | major 不同強制升級（§3.7） |
 | 9 | DB | SQLite 留伺服器／換 PostgreSQL | SQLite（§5.1） |
 | 10 | 系統後台管理員 | 單人／多人、敏感操作雙人核准與否 | 多人帳號、停用租戶與強制升級二次確認（§11.1） |
-| 11 | 工作站管理權限 | ADMIN 操作＋CHECKER 唯讀／僅 ADMIN 可見 | ADMIN 操作、CHECKER 唯讀（§11.2） |
+| 11 | 工作站管理權限 | 租戶管理員操作＋CHECKER 唯讀（BM 定案） | 租戶管理員操作、CHECKER 唯讀（§11.2） |
 
 決策 1–4 影響第一期設計，建議先定；5–9 可於對應分期前定。
 

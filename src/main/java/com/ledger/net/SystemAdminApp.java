@@ -31,9 +31,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 系統伺服器後台管理介面（Batch AN，設計 §11.1）：桌面 JavaFX 管理端，
  * 經同一協定＋TLS 指紋釘選連系統伺服器。功能：租戶管理（建立／
- * 啟用／停用）、版本發布（更新包＋簽章，伺服器驗證後受理）、
- * 發布清單、節點清單（各客戶伺服器版本與心跳）。
- * 管理員身分獨立於租戶使用者；清單不含任何帳務資料。
+ * 啟用／停用／工作站併發上限設定，Batch BM）、版本發布（更新包＋
+ * 簽章，伺服器驗證後受理）、發布清單、節點清單。
+ * 系統管理員（SYSTEM_ADMIN）身分獨立於租戶使用者，不管人員帳號與
+ * 租戶個人授權；清單不含任何帳務資料。
  */
 public class SystemAdminApp extends Application {
 
@@ -137,6 +138,9 @@ public class SystemAdminApp extends Application {
         ListView<String> list = new ListView<>();
         TextField tenantField = new TextField();
         tenantField.setPromptText("租戶識別");
+        TextField limitField = new TextField();
+        limitField.setPromptText("工作站上限（0＝不限）");
+        Button setLimit = new Button("設定工作站上限");
         Button refresh = new Button("重新整理");
         Button activate = new Button("啟用");
         Button disable = new Button("停用（二次確認）");
@@ -146,6 +150,28 @@ public class SystemAdminApp extends Application {
                     FXCollections.observableArrayList(p.getStrings(SystemServer.F_TENANT_LINE))));
         }));
         activate.setOnAction(e -> setTenantStatus(tenantField.getText().trim(), "ACTIVE", refresh));
+        setLimit.setOnAction(e -> {
+            long limit;
+            try {
+                limit = Long.parseLong(limitField.getText().trim());
+                if (limit < 0) throw new NumberFormatException("negative");
+            } catch (NumberFormatException ex) {
+                statusLabel.setText("工作站上限須為 0（不限）以上的整數");
+                return;
+            }
+            // 上限與啟用狀態一併送出（伺服器寫審計、經心跳下發客戶伺服器）
+            runAsync(() -> {
+                client.request(Protocol.MSG_TENANT_SET_STATUS, Payload.create()
+                        .putString(SystemServer.F_TENANT_ID, tenantField.getText().trim())
+                        .putString(SystemServer.F_TENANT_STATUS, "ACTIVE")
+                        .putLong(SystemServer.F_WORKSTATION_LIMIT, limit));
+                Platform.runLater(() -> {
+                    statusLabel.setText("已設定工作站上限 " + limit
+                            + "（0＝不限；客戶伺服器下次心跳後執行）");
+                    refresh.fire();
+                });
+            });
+        });
         disable.setOnAction(e -> {
             Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
                     "停用租戶 " + tenantField.getText().trim() + "？",
@@ -154,7 +180,10 @@ public class SystemAdminApp extends Application {
                 setTenantStatus(tenantField.getText().trim(), "DISABLED", refresh);
             }
         });
-        VBox box = new VBox(8, new HBox(8, refresh, tenantField, activate, disable), list);
+        VBox box = new VBox(8, new HBox(8, refresh, tenantField, activate, disable),
+                new HBox(8, limitField, setLimit,
+                        new Label("清單格式：租戶|狀態|更新時間|工作站上限（0＝不限）")),
+                list);
         box.setPadding(new Insets(12));
         refresh.fire();
         return box;

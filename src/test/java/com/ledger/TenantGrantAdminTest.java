@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * B2（2026-12-12）：per-user 租戶授權管理（service 層＋Admin UI 接線）。
  *
- * <p>涵蓋：registerTenant 僅 ADMIN、註冊自動核發操作者個人授權且不做
+ * <p>涵蓋：registerTenant 僅租戶管理員（BM）、註冊自動核發操作者個人授權且不做
  * blanket seed grants、列表查詢僅 ADMIN、停用租戶重新註冊可重新啟用，
  * 以及 admin.fxml 的 fx:id／onAction 與 AdminController 欄位／方法
  * 靜態對應（JavaFX 視窗本身無法在此環境開啟驗證，僅做接線檢查）。</p>
@@ -47,7 +47,7 @@ public class TenantGrantAdminTest {
         Files.deleteIfExists(Paths.get(auth + "-wal"));
         Files.deleteIfExists(Paths.get(auth + "-shm"));
         TenantSecurityService.initDb();
-        SessionContext.enableTestIdentityProvider("Admin");
+        SessionContext.enableTestIdentityProvider("TenantAdmin");
     }
 
     @AfterEach
@@ -59,7 +59,7 @@ public class TenantGrantAdminTest {
     }
 
     @Test
-    @DisplayName("B2-01 registerTenant 僅 ADMIN 可執行，非 ADMIN 註冊被拒且租戶未建立")
+    @DisplayName("B2-01 registerTenant 僅租戶管理員（BM） 可執行，非 ADMIN 註冊被拒且租戶未建立")
     void registerTenantAdminOnly() {
         for (String op : List.of("Amy", "Bob", "Charlie")) {
             assertThrows(BusinessException.class,
@@ -70,35 +70,35 @@ public class TenantGrantAdminTest {
     }
 
     @Test
-    @DisplayName("B2-02 ADMIN 註冊租戶自動取得個人授權，其他使用者不自動授權（無 blanket seed）")
+    @DisplayName("B2-02 租戶管理員註冊租戶自動取得個人授權，其他使用者不自動授權（無 blanket seed）")
     void registerTenantAutoGrantsOperatorOnly() {
-        String canonical = TenantSecurityService.registerTenant("B2_Tenant", "測試租戶", "Admin");
+        String canonical = TenantSecurityService.registerTenant("B2_Tenant", "測試租戶", "TenantAdmin");
         assertEquals("b2_tenant", canonical);
         assertTrue(TenantSecurityService.isRegisteredTenant("b2_tenant"));
         assertTrue(TenantSecurityService.isAuthorized("b2_tenant"));
-        assertTrue(TenantSecurityService.isUserGranted("admin", "b2_tenant"),
-                "註冊者（ADMIN）應自動取得個人授權");
+        assertTrue(TenantSecurityService.isUserGranted("tenantadmin", "b2_tenant"),
+                "註冊者（租戶管理員）應自動取得個人授權");
         assertFalse(TenantSecurityService.isUserGranted("amy", "b2_tenant"),
                 "其他使用者不得自動取得授權");
         assertFalse(TenantSecurityService.isUserGranted("bob", "b2_tenant"));
-        assertEquals(List.of(), TenantSecurityService.listUserTenants("amy", "Admin"));
+        assertEquals(List.of(), TenantSecurityService.listUserTenants("amy", "TenantAdmin"));
     }
 
     @Test
-    @DisplayName("B2-03 授權列表查詢僅 ADMIN；核發／撤銷即時反映於列表")
+    @DisplayName("B2-03 授權列表查詢僅租戶管理員；核發／撤銷即時反映於列表")
     void grantListsAdminOnlyAndReflectChanges() {
-        TenantSecurityService.registerTenant("b2_list", "n", "Admin");
-        TenantSecurityService.grantUser("amy", "b2_list", "Admin");
+        TenantSecurityService.registerTenant("b2_list", "n", "TenantAdmin");
+        TenantSecurityService.grantUser("amy", "b2_list", "TenantAdmin");
 
         List<TenantSecurityService.TenantRegistration> regs =
-                TenantSecurityService.listTenantRegistrations("Admin");
+                TenantSecurityService.listTenantRegistrations("TenantAdmin");
         assertTrue(regs.stream().anyMatch(r -> r.tenantId().equals("b2_list") && r.enabled()));
 
         List<TenantSecurityService.UserGrant> grants =
-                TenantSecurityService.listAllUserGrants("Admin");
+                TenantSecurityService.listAllUserGrants("TenantAdmin");
         assertTrue(grants.stream().anyMatch(g -> g.username().equals("amy")
-                && g.tenantId().equals("b2_list") && g.grantedBy().equals("Admin")));
-        assertEquals(List.of("b2_list"), TenantSecurityService.listUserTenants("amy", "Admin"));
+                && g.tenantId().equals("b2_list") && g.grantedBy().equals("TenantAdmin")));
+        assertEquals(List.of("b2_list"), TenantSecurityService.listUserTenants("amy", "TenantAdmin"));
 
         for (String op : List.of("Amy", "Bob", "Charlie")) {
             assertThrows(BusinessException.class,
@@ -109,27 +109,27 @@ public class TenantGrantAdminTest {
                     () -> TenantSecurityService.listUserTenants("amy", op));
         }
 
-        TenantSecurityService.revokeUser("amy", "b2_list", "Admin");
-        assertEquals(List.of(), TenantSecurityService.listUserTenants("amy", "Admin"));
-        assertTrue(TenantSecurityService.listAllUserGrants("Admin").stream()
+        TenantSecurityService.revokeUser("amy", "b2_list", "TenantAdmin");
+        assertEquals(List.of(), TenantSecurityService.listUserTenants("amy", "TenantAdmin"));
+        assertTrue(TenantSecurityService.listAllUserGrants("TenantAdmin").stream()
                 .noneMatch(g -> g.username().equals("amy") && g.tenantId().equals("b2_list")));
     }
 
     @Test
     @DisplayName("B2-04 已停用租戶重新註冊可重新啟用並恢復操作者授權")
     void reregisterDisabledTenantReenables() {
-        TenantSecurityService.registerTenant("b2_re", "n", "Admin");
-        TenantSecurityService.revoke("b2_re", "Admin");
+        TenantSecurityService.registerTenant("b2_re", "n", "TenantAdmin");
+        TenantSecurityService.revoke("b2_re", "TenantAdmin");
         assertFalse(TenantSecurityService.isAuthorized("b2_re"));
         assertTrue(TenantSecurityService.isRegisteredTenant("b2_re"),
                 "停用後仍為已註冊租戶（路徑閘門仍管制）");
-        TenantSecurityService.registerTenant("b2_re", "重新啟用", "Admin");
+        TenantSecurityService.registerTenant("b2_re", "重新啟用", "TenantAdmin");
         assertTrue(TenantSecurityService.isAuthorized("b2_re"));
-        assertTrue(TenantSecurityService.isUserAuthorized("admin", "b2_re"));
+        assertTrue(TenantSecurityService.isUserAuthorized("tenantadmin", "b2_re"));
     }
 
     @Test
-    @DisplayName("B2-06 低階 grant/revoke 僅 ADMIN（D 批補角色檢查），非 ADMIN 被拒且狀態不變")
+    @DisplayName("B2-06 低階 grant/revoke 僅租戶管理員（D 批補角色檢查、BM 分離），非租戶管理員被拒且狀態不變")
     void lowLevelGrantRevokeAdminOnly() {
         for (String op : List.of("Amy", "Bob", "Charlie")) {
             assertThrows(BusinessException.class,
@@ -139,7 +139,7 @@ public class TenantGrantAdminTest {
         assertFalse(TenantSecurityService.isRegisteredTenant("b2_low"),
                 "非 ADMIN grant 被拒後租戶不得建立");
 
-        TenantSecurityService.grant("b2_low", "n", "Admin");
+        TenantSecurityService.grant("b2_low", "n", "TenantAdmin");
         assertTrue(TenantSecurityService.isAuthorized("b2_low"));
 
         for (String op : List.of("Amy", "Bob", "Charlie")) {
@@ -150,7 +150,7 @@ public class TenantGrantAdminTest {
         assertTrue(TenantSecurityService.isAuthorized("b2_low"),
                 "非 ADMIN revoke 被拒後租戶應仍啟用");
 
-        TenantSecurityService.revoke("b2_low", "Admin");
+        TenantSecurityService.revoke("b2_low", "TenantAdmin");
         assertFalse(TenantSecurityService.isAuthorized("b2_low"));
     }
 
@@ -222,7 +222,7 @@ public class TenantGrantAdminTest {
         assertFalse(TenantSecurityService.isAuthorized("tenant_alpha"));
         assertFalse(TenantSecurityService.isAuthorized("tenant_beta"));
         // 明確 grant 後才授權（測試租戶改走此路徑）
-        TenantSecurityService.grant("tenant_alpha", "test tenant", "Admin");
+        TenantSecurityService.grant("tenant_alpha", "test tenant", "TenantAdmin");
         assertTrue(TenantSecurityService.isAuthorized("tenant_alpha"));
     }
 }

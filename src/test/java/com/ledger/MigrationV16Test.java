@@ -67,7 +67,7 @@ public class MigrationV16Test {
 
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn), "升級後版本應為 17（AQ 批）");
+            assertEquals(18, DbManager.getSchemaVersion(conn), "升級後版本應為 18（BM 批）");
             assertEquals(DbManager.CURRENT_SCHEMA_VERSION, DbManager.getSchemaVersion(conn));
 
             // 科目表 68 → 70，兩新科目屬性正確、皆末級啟用、流動分類、不掛 parent
@@ -93,9 +93,9 @@ public class MigrationV16Test {
                     "既有帳套 v1 列舊敘述保留為歷史、不改寫");
 
             // 遷移稽核與雜湊鏈
-            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 17"));
+            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 18"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM audit_log WHERE action = 'SCHEMA_MIGRATE' "
-                    + "AND target = 'schema' AND record_id = 17 AND old_data = 'v15' AND new_data = 'v17'"));
+                    + "AND target = 'schema' AND record_id = 18 AND old_data = 'v15' AND new_data = 'v18'"));
             AuditDao.ChainVerification verification = new AuditDao().verifyAuditChain(conn);
             assertTrue(verification.valid(), "審計雜湊鏈應有效，問題：" + verification.problems());
             assertEquals(0, count(conn, "SELECT COUNT(*) FROM pragma_foreign_key_check"));
@@ -125,7 +125,7 @@ public class MigrationV16Test {
 
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn));
+            assertEquals(18, DbManager.getSchemaVersion(conn));
             DbManager.migrateToV16(conn);
             DbManager.migrateToV16(conn);
             assertEquals(70, count(conn, "SELECT COUNT(*) FROM accounts"));
@@ -139,10 +139,10 @@ public class MigrationV16Test {
         DbManager.closeCurrent();
         DbManager.switchDatabase(UPGRADE_DB_PATH);
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn));
-            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 17"));
+            assertEquals(18, DbManager.getSchemaVersion(conn));
+            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 18"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM audit_log "
-                    + "WHERE action = 'SCHEMA_MIGRATE' AND record_id = 17"));
+                    + "WHERE action = 'SCHEMA_MIGRATE' AND record_id = 18"));
             assertEquals(70, count(conn, "SELECT COUNT(*) FROM accounts"));
         }
     }
@@ -152,7 +152,7 @@ public class MigrationV16Test {
     void freshDatabaseIsCompleteV16() throws Exception {
         DbManager.switchDatabase(FRESH_DB_PATH);
         try (Connection conn = DbManager.get()) {
-            assertEquals(17, DbManager.getSchemaVersion(conn), "新鮮庫版本應直接為 17（AQ 批）");
+            assertEquals(18, DbManager.getSchemaVersion(conn), "新鮮庫版本應直接為 18（BM 批）");
             assertEquals(70, count(conn, "SELECT COUNT(*) FROM accounts"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM accounts WHERE code = '1125' "
                     + "AND name = '合約資產' AND classification = 'CURRENT'"));
@@ -166,9 +166,9 @@ public class MigrationV16Test {
                     + "WHERE regulation_name = '商業會計處理準則' AND version = 'v1'");
             assertTrue(v1Note != null && v1Note.contains("已依官方本文登記為該準則 v2"),
                     "新鮮庫 v1 種子敘述更新為已登記 v2 之事實");
-            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 17"));
+            assertEquals(1, count(conn, "SELECT COUNT(*) FROM schema_migrations WHERE version = 18"));
             assertEquals(1, count(conn, "SELECT COUNT(*) FROM audit_log WHERE action = 'SCHEMA_MIGRATE' "
-                    + "AND target = 'schema' AND record_id = 17 AND old_data = 'v0' AND new_data = 'v17'"));
+                    + "AND target = 'schema' AND record_id = 18 AND old_data = 'v0' AND new_data = 'v18'"));
         }
     }
 

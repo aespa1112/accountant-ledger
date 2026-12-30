@@ -520,7 +520,7 @@ public class LedgerSystemTest {
              Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery("PRAGMA user_version;")) {
                 assertTrue(rs.next());
-                assertEquals(17, rs.getInt(1), "舊資料庫應自動升級至目前架構版本 user_version = 17");
+                assertEquals(18, rs.getInt(1), "舊資料庫應自動升級至目前架構版本 user_version = 18");
             }
             try (ResultSet rs = st.executeQuery("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='trg_entry_no_update_on_posted'")) {
                 assertTrue(rs.next());
@@ -554,7 +554,7 @@ public class LedgerSystemTest {
              Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery("PRAGMA user_version;")) {
                 assertTrue(rs.next());
-                assertEquals(17, rs.getInt(1), "版本 2 資料庫應自動升級至 user_version = 17");
+                assertEquals(18, rs.getInt(1), "版本 2 資料庫應自動升級至 user_version = 18");
             }
             try (ResultSet rs = st.executeQuery("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='system_meta'")) {
                 assertTrue(rs.next());
@@ -2343,10 +2343,10 @@ public class LedgerSystemTest {
 
         // 兩層授權：開啟租戶庫另須目前使用者（測試身分 Amy）的 user_tenants 授權。
         // Q 批起 tenant_alpha / tenant_beta 不再入正式種子，租戶層須明確 grant。
-        TenantSecurityService.grant(tenantA, "test tenant", "Admin");
-        TenantSecurityService.grant(tenantB, "test tenant", "Admin");
-        TenantSecurityService.grantUser("amy", tenantA, "Admin");
-        TenantSecurityService.grantUser("amy", tenantB, "Admin");
+        TenantSecurityService.grant(tenantA, "test tenant", "TenantAdmin");
+        TenantSecurityService.grant(tenantB, "test tenant", "TenantAdmin");
+        TenantSecurityService.grantUser("amy", tenantA, "TenantAdmin");
+        TenantSecurityService.grantUser("amy", tenantB, "TenantAdmin");
         try {
             // 獲取 Tenant A 專屬連線並設定專屬 client_id
             Connection connA = DbManager.getForTenant(tenantA);

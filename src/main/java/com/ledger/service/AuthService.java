@@ -99,7 +99,7 @@ public class AuthService {
                         "username TEXT PRIMARY KEY, " +
                         "password TEXT NOT NULL, " +
                         "display_name TEXT NOT NULL, " +
-                        "role TEXT NOT NULL CHECK (role IN ('ADMIN','MAKER','CHECKER','AUDITOR')), " +
+                        "role TEXT NOT NULL CHECK (role IN ('ACCOUNTING_ADMIN','TENANT_ADMIN','MAKER','CHECKER','AUDITOR')), " +
                         "enabled INTEGER NOT NULL DEFAULT 1, " +
                         "must_change_password INTEGER NOT NULL DEFAULT 0, " +
                         "failed_attempts INTEGER NOT NULL DEFAULT 0, " +
@@ -133,13 +133,17 @@ public class AuthService {
                     }
                 }
 
+                // Batch BM：舊 ADMIN 角色遷移為 ACCOUNTING_ADMIN（表重建
+                // 更新 CHECK 列舉，保留全部帳號與欄位；冪等）。
+                migrateLegacyAdminRole(conn);
+
                 try (Statement st = conn.createStatement();
                      ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM users")) {
                     if (rs.next() && rs.getInt(1) == 0) {
                         String env = System.getenv().getOrDefault("LEDGER_ENV", "PRODUCTION");
                         if ("PRODUCTION".equalsIgnoreCase(env)) {
                             String tmp = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-                            seed(conn, "admin", tmp, "Admin (系統管理員)", "ADMIN");
+                            seed(conn, "admin", tmp, "Admin (會計管理員)", "ACCOUNTING_ADMIN");
                             try (PreparedStatement ups = conn.prepareStatement(
                                     "UPDATE users SET must_change_password=1 WHERE lower(username)='admin'")) {
                                 ups.executeUpdate();
@@ -155,7 +159,8 @@ public class AuthService {
                                 System.err.println("[AuthService] 無法寫入 bootstrap 檔案，請以安全管道重設 admin 密碼");
                             }
                         } else {
-                            seed(conn, "admin", "admin123", "Admin (系統管理員)", "ADMIN");
+                            seed(conn, "admin", "admin123", "Admin (會計管理員)", "ACCOUNTING_ADMIN");
+                            seed(conn, "tenantadmin", "tenant123", "TenantAdmin (租戶管理員)", "TENANT_ADMIN");
                             seed(conn, "amy", "amy123", "Amy (記帳員・制單人)", "MAKER");
                             seed(conn, "bob", "bob123", "Bob (會計師・審核人)", "CHECKER");
                             seed(conn, "david", "david123", "David (會計師・審核人)", "CHECKER");
@@ -195,7 +200,7 @@ public class AuthService {
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT username, role FROM users WHERE enabled = 1")) {
             while (rs.next()) {
-                OperatorRole.register(rs.getString(1), OperatorRole.valueOf(rs.getString(2)));
+                OperatorRole.register(rs.getString(1), OperatorRole.fromStored(rs.getString(2)));
             }
         }
     }
@@ -293,7 +298,7 @@ public class AuthService {
                                 conn.commit();
                                 String rawUser = rs.getString("username");
                                 String displayName = rs.getString("display_name");
-                                OperatorRole role = OperatorRole.valueOf(rs.getString("role"));
+                                OperatorRole role = OperatorRole.fromStored(rs.getString("role"));
                                 boolean isEnabled = rs.getInt("enabled") == 1;
 
                                 OperatorRole.register(rawUser, role);
@@ -404,9 +409,28 @@ public class AuthService {
         return acc != null && acc.enabled();
     }
 
-    public boolean isAdmin(String canonicalName) {
+    /** 會計管理員（人員／會計設定；舊 ADMIN 遷移而來）。 */
+    public boolean isAccountingAdmin(String canonicalName) {
         UserAccount acc = getAccount(canonicalName);
-        return acc != null && acc.role() == OperatorRole.ADMIN;
+        return acc != null && acc.role() == OperatorRole.ACCOUNTING_ADMIN;
+    }
+
+    /** 租戶管理員（個人授權／工作站；上限唯讀）。 */
+    public boolean isTenantAdmin(String canonicalName) {
+        UserAccount acc = getAccount(canonicalName);
+        return acc != null && acc.role() == OperatorRole.TENANT_ADMIN;
+    }
+
+    /** 任一客戶方管理員（皆不得進入記帳系統）。 */
+    public boolean isCustomerAdmin(String canonicalName) {
+        UserAccount acc = getAccount(canonicalName);
+        return acc != null && acc.role().isCustomerAdmin();
+    }
+
+    /** 是否已有租戶管理員帳號（首位建立守衛用）。 */
+    public boolean hasTenantAdmin() {
+        return listUsers().stream()
+                .anyMatch(u -> u.role() == OperatorRole.TENANT_ADMIN);
     }
 
     public String getDisplayName(String username) {
@@ -427,12 +451,16 @@ public class AuthService {
         return list;
     }
 
+    /**
+     * 建立人員帳號：僅會計管理員，且只能建立 MAKER／CHECKER／AUDITOR
+     * （Batch BM：兩種客戶方管理員互不能建立對方或任何管理員角色）。
+     */
     public void createUser(String username, String password, String displayName, OperatorRole role, String operator) {
-        requireAdmin(operator);
+        requireAccountingAdmin(operator);
         if (username == null || username.isBlank()) throw new BusinessException("帳號不可空白");
         validatePasswordStrength(password);
-        if (role == null || role == OperatorRole.ADMIN) {
-            throw new BusinessException("不可透過此介面建立管理員");
+        if (role == null || role.isCustomerAdmin()) {
+            throw new BusinessException("不可透過此介面建立管理員（會計／租戶管理員皆然）");
         }
         String user = username.trim().toLowerCase();
         if (!user.matches("[a-z0-9_]{2,32}")) throw new BusinessException("帳號限小寫英數與底線，長度 2～32");
@@ -457,10 +485,11 @@ public class AuthService {
 
     public void setEnabled(String username, boolean enabled, String operator) {
         synchronized (AUTH_LOCK) {
-            requireAdmin(operator);
+            requireAccountingAdmin(operator);
             if (username == null) throw new BusinessException("請指定帳號");
             String user = username.trim().toLowerCase();
-            if ("admin".equals(user) && !enabled) throw new BusinessException("不可停用內建管理員 admin");
+            if ("admin".equals(user) && !enabled) throw new BusinessException("不可停用內建會計管理員 admin");
+            requireNonAdminTarget(user, "啟用／停用");
             try (Connection conn = open();
                  PreparedStatement ps = conn.prepareStatement(
                          "UPDATE users SET enabled = ? WHERE lower(username) = ?")) {
@@ -488,7 +517,9 @@ public class AuthService {
 
     public void resetPassword(String username, String newPassword, String operator) {
         synchronized (AUTH_LOCK) {
-            requireAdmin(operator);
+            requireAccountingAdmin(operator);
+            requireNonAdminTarget(username == null ? null : username.trim().toLowerCase(),
+                    "重設密碼");
             validatePasswordStrength(newPassword);
             String user = username.trim().toLowerCase();
             try (Connection conn = open();
@@ -505,11 +536,105 @@ public class AuthService {
         }
     
         }
-    private void requireAdmin(String operator) {
+    private void requireAccountingAdmin(String operator) {
         String normOp = SessionContext.resolveOperator(operator);
         UserAccount acc = getAccount(normOp);
-        if (acc == null || acc.role() != OperatorRole.ADMIN || !acc.enabled()) {
-            throw new BusinessException("僅系統管理員可管理人員帳號");
+        if (acc == null || acc.role() != OperatorRole.ACCOUNTING_ADMIN || !acc.enabled()) {
+            throw new BusinessException("僅會計管理員可管理人員帳號（租戶管理員不得管人員）");
+        }
+    }
+
+    /** 會計管理員不得啟停／重設管理員角色帳號（防跨層接管租戶管理員）。 */
+    private void requireNonAdminTarget(String user, String action) {
+        if (user == null || user.isBlank()) return;
+        UserAccount target = getAccount(user);
+        if (target != null && target.role().isCustomerAdmin()) {
+            throw new BusinessException("不可" + action + "管理員角色帳號: " + user);
+        }
+    }
+
+    /**
+     * 建立首位租戶管理員（Batch BM 本機 bootstrap）：僅在本機程序呼叫
+     * （客戶伺服器主機 CLI／桌面單機本機），且僅當尚無任何租戶管理員
+     * 時允許；已有租戶管理員即拒絕。不得經 socket 操作暴露——遠端
+     * 建立管理員會破壞三層分離（會計管理員亦不能代建）。
+     * 新帳號首次登入強制改密碼。
+     */
+    public void createFirstTenantAdmin(String username, String password, String displayName) {
+        synchronized (AUTH_LOCK) {
+            if (hasTenantAdmin()) {
+                throw new BusinessException("已存在租戶管理員，拒絕再建立（本機 bootstrap 僅限首位）");
+            }
+            if (username == null || username.isBlank()) {
+                throw new BusinessException("帳號不可空白");
+            }
+            validatePasswordStrength(password);
+            String user = username.trim().toLowerCase();
+            if (!user.matches("[a-z0-9_]{2,32}")) {
+                throw new BusinessException("帳號限小寫英數與底線，長度 2～32");
+            }
+            String display = (displayName == null || displayName.isBlank())
+                    ? user + " (" + OperatorRole.TENANT_ADMIN.toChinese() + ")"
+                    : displayName.trim();
+            try (Connection conn = open();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "INSERT INTO users (username, password, display_name, role, enabled, must_change_password) VALUES (?,?,?,?,1,1)")) {
+                ps.setString(1, user);
+                ps.setString(2, hashPassword(password));
+                ps.setString(3, display);
+                ps.setString(4, OperatorRole.TENANT_ADMIN.name());
+                ps.executeUpdate();
+                OperatorRole.register(user, OperatorRole.TENANT_ADMIN);
+            } catch (SQLException e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("unique")) {
+                    throw new BusinessException("帳號已存在: " + user);
+                }
+                throw new BusinessException("建立租戶管理員失敗: " + e.getMessage(), e);
+            }
+            auditAuth("TENANT_ADMIN_BOOTSTRAP", user, "first_tenant_admin_created_locally");
+        }
+    }
+
+    /**
+     * Batch BM 角色遷移：users 表 CHECK 仍為舊列舉（含 'ADMIN'）時
+     * 重建表並將 ADMIN 列轉為 ACCOUNTING_ADMIN，保留全部欄位與資料；
+     * 已是新列舉時僅補轉殘留 ADMIN 值（理論上不存在）。冪等。
+     * 於 initDb 交易內呼叫。
+     */
+    private void migrateLegacyAdminRole(Connection conn) throws SQLException {
+        String tableSql = null;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'");
+             ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) tableSql = rs.getString(1);
+        }
+        if (tableSql == null) return;
+        boolean legacyCheck = tableSql.contains("'ADMIN'")
+                && !tableSql.contains("ACCOUNTING_ADMIN");
+        try (Statement st = conn.createStatement()) {
+            if (legacyCheck) {
+                st.execute("CREATE TABLE users_bm_new ("
+                        + "username TEXT PRIMARY KEY, "
+                        + "password TEXT NOT NULL, "
+                        + "display_name TEXT NOT NULL, "
+                        + "role TEXT NOT NULL CHECK (role IN "
+                        + "('ACCOUNTING_ADMIN','TENANT_ADMIN','MAKER','CHECKER','AUDITOR')), "
+                        + "enabled INTEGER NOT NULL DEFAULT 1, "
+                        + "must_change_password INTEGER NOT NULL DEFAULT 0, "
+                        + "failed_attempts INTEGER NOT NULL DEFAULT 0, "
+                        + "last_failed_at INTEGER NOT NULL DEFAULT 0, "
+                        + "locked_until INTEGER NOT NULL DEFAULT 0)");
+                st.execute("INSERT INTO users_bm_new (username, password, display_name, role,"
+                        + " enabled, must_change_password, failed_attempts, last_failed_at, locked_until) "
+                        + "SELECT username, password, display_name, "
+                        + "CASE WHEN role='ADMIN' THEN 'ACCOUNTING_ADMIN' ELSE role END, "
+                        + "enabled, must_change_password, failed_attempts, last_failed_at, locked_until "
+                        + "FROM users");
+                st.execute("DROP TABLE users");
+                st.execute("ALTER TABLE users_bm_new RENAME TO users");
+            } else {
+                st.execute("UPDATE users SET role='ACCOUNTING_ADMIN' WHERE role='ADMIN'");
+            }
         }
     }
 
@@ -517,7 +642,7 @@ public class AuthService {
         return new UserAccount(
                 rs.getString("username"),
                 rs.getString("display_name"),
-                OperatorRole.valueOf(rs.getString("role")),
+                OperatorRole.fromStored(rs.getString("role")),
                 rs.getInt("enabled") == 1);
     }
 

@@ -229,11 +229,11 @@ public class RemoteWorkstationApp extends Application {
         return box;
     }
 
-    /** 工作站管理介面（§11.2）：清單 ADMIN／CHECKER 可見，強制登出僅 ADMIN（伺服器強制）。 */
+    /** 工作站管理介面（§11.2）：清單租戶管理員／CHECKER 可見，強制登出僅租戶管理員（伺服器強制，BM）。 */
     private VBox workstationTab() {
         ListView<String> list = new ListView<>();
         Button refresh = new Button("重新整理連線清單");
-        Button force = new Button("強制登出選取使用者（ADMIN）");
+        Button force = new Button("強制登出選取使用者（租戶管理員）");
         refresh.setOnAction(e -> runAsync(() -> {
             Payload p = client.request(Protocol.MSG_WORKSTATION_LIST, Payload.create());
             Platform.runLater(() -> list.setItems(FXCollections.observableArrayList(

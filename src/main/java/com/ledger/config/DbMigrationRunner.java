@@ -1253,6 +1253,26 @@ final class DbMigrationRunner {
         }
     }
 
+    /**
+     * 遷移至 v18（Batch BM 三層管理員分離，
+     * MIGRATION-v18-workstation-limit.sql 的 Java 對等執行器，冪等）。
+     *
+     * <p>內容：新增 tenant_workstation_limits（工作站上限帳套內唯讀
+     * 鏡像；權威值在系統伺服器、執行快取在 tenant_auth.db）。
+     * 人員角色值遷移（ADMIN → ACCOUNTING_ADMIN、新增 TENANT_ADMIN）
+     * 於 AuthService.initDb 對獨立的 user_auth.db 執行，不屬帳套
+     * schema。僅新增表，不刪資料、不改觸發器；重複呼叫冪等。</p>
+     */
+    public static void migrateToV18(Connection conn) throws SQLException {
+        List<String> statements =
+                DbManager.loadMigrationStatements("/sql/MIGRATION-v18-workstation-limit.sql");
+        try (Statement st = conn.createStatement()) {
+            for (String sql : statements) {
+                st.execute(sql);
+            }
+        }
+    }
+
     /** 讀取表定義 SQL（sqlite_master）；表不存在時回傳 null。 */
     private static String tableSql(Connection conn, String table) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(

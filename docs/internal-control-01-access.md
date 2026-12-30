@@ -8,7 +8,7 @@
 
 **程式已實作（技術控制，經驗證）：**
 
-- 四角色白名單（fail-closed）：`OperatorRole` 僅承認 ADMIN、MAKER、CHECKER、AUDITOR；
+- 五角色白名單（fail-closed，BM 三層分離）：`OperatorRole` 僅承認 ACCOUNTING_ADMIN、TENANT_ADMIN、MAKER、CHECKER、AUDITOR；
   未列入白名單的身分一律拒絕操作（`SessionContext.requireOperatorRole`）。
 - 正式環境（`LEDGER_ENV=PRODUCTION`，未明確設定時預設為正式環境）強制登入；
   未登入者不得操作，禁止以呼叫端傳入的操作人名稱冒用身分。
@@ -16,14 +16,14 @@
   `SessionContext.invalidateUserSessions`，撤銷世代＋1）；被撤銷者後續操作一律拒絕，
   不得退回測試身分；重新啟用後方可再次登入。
 - 租戶開啟採兩層授權（`tenant_acl`＋`user_tenants` 個人授權，缺一即拒絕）；
-  個人授權僅 ADMIN 可核發／撤銷（`grantUser`／`revokeUser`）。ADMIN 於
+  個人授權僅租戶管理員可核發／撤銷（`grantUser`／`revokeUser`）。租戶管理員於
   管理畫面「租戶授權管理」可註冊租戶（`registerTenant`，自動核發操作者
   個人授權）、逐一核發／撤銷使用者個人授權並查詢授權清單（2026-12-12
-  B2）；系統不做批次種子授權，新使用者開啟租戶庫前須由 ADMIN 核發。
+  B2）；系統不做批次種子授權，新使用者開啟租戶庫前須由租戶管理員核發。
 - 審計日誌記錄帳號新增／停用／重設密碼等人員管理操作。
 - 全新授權庫種子僅 demo／client_a；tenant_alpha／tenant_beta 測試
   租戶 Q 批起不入正式種子，既有庫已種入列不自動刪除，確認不用時
-  由 ADMIN 以 `revoke` 停用並記錄於權限清冊。
+  由租戶管理員以 `revoke` 停用並記錄於權限清冊。
 
 **程式未提供、企業制度面須另行落實：**
 
@@ -70,8 +70,10 @@
 |---|---|---|
 | 建立／修改／刪除傳票草稿、期初建草稿、年結建草稿、固定資產取得／處分／報廢建草稿（Q 批 UI）、折舊提列建草稿 | MAKER | `requireOperatorRole(MAKER)`（經 `createDraft`） |
 | 審核過帳、結帳、反結帳、作廢草稿、發起紅字沖銷、備份／還原／排程、年結覆核、保存屆滿銷毀申請／核准／執行（雙人：申請≠核准、執行人≠申請人，J／L 批）、折舊方法變更、用量作廢更正、商業名稱／統一編號、法規／稅率登記、附件規則 | CHECKER | `requireOperatorRole(CHECKER)` |
-| 附件上傳／草稿附件刪除、科目主檔新增、本人簽名圖檔上傳（K 批，ADMIN 不得代傳） | MAKER、CHECKER | `requireOperatorRole(MAKER, CHECKER)` |
-| 人員帳號新增／停用／重設密碼、租戶註冊與個人授權核發／撤銷 | ADMIN（僅此） | `AuthService`／`TenantSecurityService`（僅 ADMIN） |
+| 附件上傳／草稿附件刪除、科目主檔新增、本人簽名圖檔上傳（K 批，管理員不得代傳） | MAKER、CHECKER | `requireOperatorRole(MAKER, CHECKER)` |
+| 人員帳號新增／停用／重設密碼 | ACCOUNTING_ADMIN（僅此） | `AuthService`（僅會計管理員） |
+| 租戶註冊與個人授權核發／撤銷、工作站強制登出 | TENANT_ADMIN（僅此） | `TenantSecurityService`／客戶伺服器（僅租戶管理員） |
+| 租戶狀態／工作站上限設定、更新發布 | SYSTEM_ADMIN（僅此，系統server） | 系統server（無會計資料） |
 | 全系統唯讀 | AUDITOR | 無任何寫入權限 |
 
 內建示範帳號（僅供教學／測試，正式環境啟用前必須變更密碼並重新核發）：

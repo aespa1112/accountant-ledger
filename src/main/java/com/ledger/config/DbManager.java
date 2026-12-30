@@ -67,7 +67,7 @@ import com.ledger.dao.AuditDao;
  *       備份租賃（kind=BACKUP）豁免逾時回收（計入上限），避免長備份／演練
  *       中途斷連。唯讀身分探測 {@link #readInternalClientIdReadOnly} 不納入
  *       記帳（理由見該方法說明）。</li>
- *   <li>遷移：schema v17；{@link #verifyAndRepairSchemaIntegrity} 完整性檢查。</li>
+ *   <li>遷移：schema v18；{@link #verifyAndRepairSchemaIntegrity} 完整性檢查。</li>
  * </ul>
  *
  * <p><b>Lease 語意與交易約定（2026-12-10，leftover-r13-items）</b>：舊版 main 維持
@@ -85,7 +85,7 @@ import com.ledger.dao.AuditDao;
  */
 public final class DbManager {
 
-    public static final int CURRENT_SCHEMA_VERSION = 17;
+    public static final int CURRENT_SCHEMA_VERSION = 18;
 
     private static final String[] PRAGMAS = {
             "PRAGMA journal_mode = WAL;",     // 讀寫並行，查報表時不阻塞寫入
@@ -1139,15 +1139,15 @@ public final class DbManager {
         }
 
         if (!tablesExist) {
-            // 全新資料庫，執行全套建表腳本（schema.sql 已為完整 v17，含全部
-            // v9／v10／v11／v12／v13／v14／v15／v16／v17 新表／新欄位／種子資料與 7a 節收納的服務層建表）
+            // 全新資料庫，執行全套建表腳本（schema.sql 已為完整 v18，含全部
+            // v9／v10／v11／v12／v13／v14／v15／v16／v17／v18 新表／新欄位／種子資料與 7a 節收納的服務層建表）
             initFullSchema(conn);
             // AG 批：全新帳套預設啟用必要附件規則與備份排程（寫入明確
             // system_meta 值）；既有帳套走下方路徑，BG 批補齊缺失鍵。
             seedNewDatabaseDefaults(conn);
             // v7 結構（更正歷程表；destruction_log／voucher_attachments 由各服務
             // ensureTable 建立時即含 v7 欄位與 UNIQUE 索引）。schema.sql 既已
-            // 內含 v7／v9／v10／v11／v12／v13／v14／v15／v16／v17 物件，此十遷移皆為冪等補齊，確保新鮮庫與升級庫一致。
+            // 內含 v7／v9／v10／v11／v12／v13／v14／v15／v16／v17／v18 物件，此十一遷移皆為冪等補齊，確保新鮮庫與升級庫一致。
             migrateToV7(conn);
             migrateToV9(conn);
             migrateToV10(conn);
@@ -1158,6 +1158,7 @@ public final class DbManager {
             migrateToV15(conn);
             migrateToV16(conn);
             migrateToV17(conn);
+            migrateToV18(conn);
             setSchemaVersion(conn, CURRENT_SCHEMA_VERSION);
             recordMigrationAudit(conn, 0, CURRENT_SCHEMA_VERSION);
             getOrInitClientId(conn, dbPath);
@@ -1241,6 +1242,9 @@ public final class DbManager {
                 if (version < 17) {
                     migrateToV17(conn);
                 }
+                if (version < 18) {
+                    migrateToV18(conn);
+                }
                 // L5 守衛：已先升 v15（僅區段 1、2）而未跑區段 3 的帳套
                 // 升版時不重跑 migrateToV15，於升級交易內冪等補齊區段 3，
                 // 使守衛保證不因升版而失效（已是區段 3 結構時僅唯讀檢查）。
@@ -1276,6 +1280,8 @@ public final class DbManager {
             // LEDGER／VOUCHER 的部分升級帳套，開庫時冪等補齊表重建
             // （已是 v17 結構時僅唯讀檢查、不改寫資料）。
             migrateToV17(conn);
+            // BM 守衛：版本號已是 v18 但缺上限鏡像表的部分升級帳套冪等補齊。
+            migrateToV18(conn);
             // BG 批：現行版本既有帳套開庫時補齊缺失的 AG 預設鍵
             // （冪等；鍵存在即不動，含 CHECKER 明確關閉）。
             backfillExistingDefaults(conn);
@@ -1713,6 +1719,11 @@ public final class DbManager {
     /** 委派 DbMigrationRunner（Batch AY 拆分，公開 API 不變）。 */
     public static void migrateToV17(Connection conn) throws SQLException {
         DbMigrationRunner.migrateToV17(conn);
+    }
+
+    /** 委派 DbMigrationRunner（Batch BM，公開 API 不變）。 */
+    public static void migrateToV18(Connection conn) throws SQLException {
+        DbMigrationRunner.migrateToV18(conn);
     }
 
     /**

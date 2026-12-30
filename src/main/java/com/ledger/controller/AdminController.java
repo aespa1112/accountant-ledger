@@ -12,6 +12,7 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 import java.util.ArrayList;
@@ -20,6 +21,11 @@ import java.util.List;
 public class AdminController {
 
     @FXML private Label adminLabel;
+    @FXML private Label adminTitleLabel;
+    @FXML private Label adminNoteLabel;
+    @FXML private VBox personnelSection;
+    @FXML private VBox tenantSection;
+    @FXML private Label workstationLimitLabel;
     @FXML private TableView<AuthService.UserAccount> userTable;
     @FXML private TableColumn<AuthService.UserAccount, String> colUser;
     @FXML private TableColumn<AuthService.UserAccount, String> colDisplay;
@@ -36,13 +42,30 @@ public class AdminController {
     @FXML private TextField newDisplay;
     @FXML private ComboBox<OperatorRole> newRole;
     @FXML private Label msgLabel;
+    @FXML private Label userMsgLabel;
 
     private final AuthService authService = new AuthService();
 
     @FXML
     public void initialize() {
         adminLabel.setText("目前管理員：" + SessionContext.getUserDisplay());
-        msgLabel.setText("");
+        showMessage("", "-fx-text-fill: #86efac;");
+        // Batch BM 三層分離：會計管理員僅人員區、租戶管理員僅租戶區，
+        // 各自不載入對方資料（service 層亦強制，UI 隱藏非唯一防線）。
+        boolean tenantAdmin = authService.isTenantAdmin(SessionContext.getUser());
+        personnelSection.setVisible(!tenantAdmin);
+        personnelSection.setManaged(!tenantAdmin);
+        tenantSection.setVisible(tenantAdmin);
+        tenantSection.setManaged(tenantAdmin);
+        adminTitleLabel.setText(tenantAdmin
+                ? "租戶管理員 — 租戶授權管理"
+                : "會計管理員 — 人員帳號管理");
+        adminNoteLabel.setText(tenantAdmin
+                ? "租戶管理員僅可管理租戶個人授權與工作站；工作站上限由系統管理員設定（唯讀），不可管理人員、不可進入記帳系統。"
+                : "會計管理員僅可查詢、新增、啟用／停用人員與重設密碼；不可管理租戶授權、不可進入會計記帳系統。");
+        workstationLimitLabel.setText(
+                "工作站上限：由系統管理員於系統伺服器設定，經心跳下發至客戶伺服器執行；"
+                        + "桌面單機不執行上限（不限）。租戶管理員唯讀，不可修改。");
 
         colUser.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().username()));
         colDisplay.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().displayName()));
@@ -66,8 +89,11 @@ public class AdminController {
             }
         });
 
-        onRefresh();
-        onListAllTenantGrants();
+        if (tenantAdmin) {
+            onListAllTenantGrants();
+        } else {
+            onRefresh();
+        }
     }
 
     @FXML
@@ -75,8 +101,7 @@ public class AdminController {
         try {
             List<AuthService.UserAccount> list = authService.listUsers();
             userTable.setItems(FXCollections.observableArrayList(list));
-            msgLabel.setText("共 " + list.size() + " 位人員");
-            msgLabel.setStyle("-fx-text-fill: #94a3b8;");
+            showMessage("共 " + list.size() + " 位人員", "-fx-text-fill: #94a3b8;");
         } catch (Exception e) {
             showError(e.getMessage());
         }
@@ -95,9 +120,8 @@ public class AdminController {
             newUsername.clear();
             newPassword.clear();
             newDisplay.clear();
-            msgLabel.setText("新增成功");
-            msgLabel.setStyle("-fx-text-fill: #86efac;");
             onRefresh();
+            showMessage("新增成功", "-fx-text-fill: #86efac;");
         } catch (BusinessException e) {
             showError(e.getMessage());
         } catch (Exception e) {
@@ -114,9 +138,8 @@ public class AdminController {
         }
         try {
             authService.setEnabled(sel.username(), true, SessionContext.getUser());
-            msgLabel.setText("已啟用 " + sel.username());
-            msgLabel.setStyle("-fx-text-fill: #86efac;");
             onRefresh();
+            showMessage("已啟用 " + sel.username(), "-fx-text-fill: #86efac;");
         } catch (Exception e) {
             showError(e.getMessage());
         }
@@ -131,9 +154,8 @@ public class AdminController {
         }
         try {
             authService.setEnabled(sel.username(), false, SessionContext.getUser());
-            msgLabel.setText("已停用 " + sel.username());
-            msgLabel.setStyle("-fx-text-fill: #fbbf24;");
             onRefresh();
+            showMessage("已停用 " + sel.username(), "-fx-text-fill: #fbbf24;");
         } catch (Exception e) {
             showError(e.getMessage());
         }
@@ -153,8 +175,7 @@ public class AdminController {
         dialog.showAndWait().ifPresent(pwd -> {
             try {
                 authService.resetPassword(sel.username(), pwd, SessionContext.getUser());
-                msgLabel.setText("已重設 " + sel.username() + " 的密碼");
-                msgLabel.setStyle("-fx-text-fill: #86efac;");
+                showMessage("已重設 " + sel.username() + " 的密碼", "-fx-text-fill: #86efac;");
             } catch (Exception e) {
                 showError(e.getMessage());
             }
@@ -162,7 +183,7 @@ public class AdminController {
     }
 
 
-    // ---------- 租戶授權管理（B2）：service 層強制 ADMIN，UI 僅傳目前操作者 ----------
+    // ---------- 租戶授權管理（B2；BM 起租戶管理員專屬）：service 層強制 TENANT_ADMIN ----------
 
     @FXML
     public void onRegisterTenant() {
@@ -233,7 +254,7 @@ public class AdminController {
             List<TenantSecurityService.UserGrant> grants =
                     TenantSecurityService.listAllUserGrants(SessionContext.getUser());
             if (grants.isEmpty()) {
-                lines.add("  （尚無個人授權；開啟租戶庫前須由 ADMIN 逐一核發）");
+                lines.add("  （尚無個人授權；開啟租戶庫前須由租戶管理員逐一核發）");
             }
             for (TenantSecurityService.UserGrant g : grants) {
                 lines.add("  " + g.username() + " → " + g.tenantId()
@@ -245,7 +266,7 @@ public class AdminController {
         }
     }
 
-    /** 一鍵清理舊種子 tenant_alpha／beta 殘留（BJ 批，僅 ADMIN、寫 audit）。 */
+    /** 一鍵清理舊種子 tenant_alpha／beta 殘留（BJ 批；BM 起僅租戶管理員、寫 audit）。 */
     @FXML
     public void onCleanupLegacyTenants() {
         try {
@@ -260,8 +281,19 @@ public class AdminController {
     }
 
     private void showTenantSuccess(String msg) {
+        showMessage(msg, "-fx-text-fill: #86efac;");
+    }
+
+    /**
+     * 狀態訊息同時寫入「新增人員」按鈕旁（userMsgLabel）與畫面底部
+     * （msgLabel，租戶區下方）：任一區操作都就近看得到結果，不必捲動
+     * （Batch BL：原僅底部標籤，新增人員成敗在畫面外，看似沒反應）。
+     */
+    private void showMessage(String msg, String style) {
+        userMsgLabel.setText(msg);
+        userMsgLabel.setStyle(style);
         msgLabel.setText(msg);
-        msgLabel.setStyle("-fx-text-fill: #86efac;");
+        msgLabel.setStyle(style);
     }
 
     @FXML
@@ -281,7 +313,6 @@ public class AdminController {
     }
 
     private void showError(String msg) {
-        msgLabel.setText(msg);
-        msgLabel.setStyle("-fx-text-fill: #f87171;");
+        showMessage(msg, "-fx-text-fill: #f87171;");
     }
 }

@@ -171,14 +171,14 @@ public class BatchAkTest {
     }
 
     @Test
-    @DisplayName("AK04: 工作站清單權限（MAKER 拒、CHECKER 可）；強制登出僅 ADMIN 且推送通知")
+    @DisplayName("AK04: 工作站清單權限（MAKER 拒、CHECKER 可）；強制登出僅租戶管理員（BM）且推送通知")
     void ak04_workstationManagement() throws Exception {
         try (WorkstationClient maker = connectPinned();
              WorkstationClient checker = connectPinned();
              WorkstationClient admin = connectPinned()) {
             maker.login("ak_maker", "AkMaker123");
             checker.login("ak_checker", "AkChecker123");
-            admin.login("admin", "admin123");
+            admin.login("tenantadmin", "tenant123");
 
             WorkstationClient.RemoteException ex = assertThrows(
                     WorkstationClient.RemoteException.class, () ->

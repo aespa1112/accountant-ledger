@@ -21,7 +21,7 @@
         <Button text="登記決算完成日" onAction="#onRecordClosingCompletion" styleClass="button-warning"/>
         <Button text="更正決算完成日" onAction="#onCorrectClosingCompletion" styleClass="button-warning"/>
         <Button text="決算完成日更正歷程" onAction="#onListClosingCorrections" styleClass="button-secondary"/>
-        <Label text="登記／更正僅會計師（CHECKER）；未登錄時保存起算預設為次年 6 月 30 日" style="-fx-text-fill: #6b7280;" wrapText="true" maxWidth="560"/>
+        <Label text="登記／更正僅會計師（CHECKER）；未登錄時保存起算預設為次年 6 月 30 日" style="-fx-text-fill: #6b7280;" wrapText="true" maxWidth="320"/>
     </FlowPane>
     <FlowPane hgap="10" vgap="8" alignment="CENTER_LEFT">
         <Label text="保存屆滿銷毀（雙人批次）:"/>
@@ -33,7 +33,7 @@
         <Button text="申請簽名銷毀" onAction="#onRequestSignatureDestruction" styleClass="button-warning"/>
         <Button text="申請帳冊銷毀" onAction="#onRequestLedgerDestruction" styleClass="button-warning"/>
         <Button text="提前刪除銷毀前備份" onAction="#onDeletePreDestructionBackupEarly" styleClass="button-secondary"/>
-        <Label text="附件／保管銷毀（憑證 5 年）、簽名銷毀（未被傳票引用之版本）與帳冊銷毀（帳簿 10 年，刪除該年度傳票／分錄，銷毀後該年度報表不可再產）皆雙人批次；申請與核准須為不同 CHECKER，執行人不得為申請人，執行前自動加密備份（含附件／簽名圖檔 bundle，豁免排程修剪，執行滿 90 天且已有銷毀後備份時自動清理）" style="-fx-text-fill: #6b7280;" wrapText="true" maxWidth="560"/>
+        <Label text="附件／保管銷毀（憑證 5 年）、簽名銷毀（未被傳票引用之版本）與帳冊銷毀（帳簿 10 年，刪除該年度傳票／分錄，銷毀後該年度報表不可再產）皆雙人批次；申請與核准須為不同 CHECKER，執行人不得為申請人，執行前自動加密備份（含附件／簽名圖檔 bundle，豁免排程修剪，執行滿 90 天且已有銷毀後備份時自動清理）" style="-fx-text-fill: #6b7280;" wrapText="true" maxWidth="320"/>
     </FlowPane>
     <TableView fx:id="periodTable" VBox.vgrow="ALWAYS">
         <columns>

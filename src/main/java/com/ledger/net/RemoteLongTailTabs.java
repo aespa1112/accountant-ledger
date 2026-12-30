@@ -409,13 +409,13 @@ final class RemoteLongTailTabs {
                 .field("username", "帳號", "")
                 .password("password", "密碼（建立用）")
                 .field("display", "顯示名稱", "")
-                .combo("role", "角色", "MAKER", "CHECKER", "ADMIN", "AUDITOR");
+                .combo("role", "角色", "MAKER", "CHECKER", "AUDITOR");
         ListView<String> out = new ListView<>();
-        Button list = action("使用者清單（ADMIN）", () -> {
+        Button list = action("使用者清單（會計管理員）", () -> {
             Payload p = client.request(Protocol.MSG_USER_LIST, Payload.create());
             showLines(out, p, Operations.F_LINE);
         });
-        Button create = action("建立使用者（ADMIN）", () -> {
+        Button create = action("建立使用者（會計管理員）", () -> {
             client.request(Protocol.MSG_USER_CREATE, Payload.create()
                     .putString(Protocol.F_USERNAME, form.text("username"))
                     .putString(CustomerServer.F_PASSWORD, form.text("password"))
@@ -423,13 +423,13 @@ final class RemoteLongTailTabs {
                     .putString(Protocol.F_ROLE, form.text("role")));
             showText(out, "使用者已建立: " + form.text("username"));
         });
-        Button enable = action("啟用（ADMIN）", () -> {
+        Button enable = action("啟用（會計管理員）", () -> {
             client.request(Protocol.MSG_USER_SET_ENABLED, Payload.create()
                     .putString(Protocol.F_USERNAME, form.text("username"))
                     .putBool(Operations.F_ENABLED, true));
             showText(out, "已啟用: " + form.text("username"));
         });
-        Button disable = action("停用（ADMIN）", () -> {
+        Button disable = action("停用（會計管理員）", () -> {
             client.request(Protocol.MSG_USER_SET_ENABLED, Payload.create()
                     .putString(Protocol.F_USERNAME, form.text("username"))
                     .putBool(Operations.F_ENABLED, false));
@@ -489,29 +489,29 @@ final class RemoteLongTailTabs {
                 .field("note", "備註", "")
                 .field("username", "使用者（授權用）", "");
         ListView<String> out = new ListView<>();
-        Button list = action("租戶清單（ADMIN）", () -> {
+        Button list = action("租戶清單（租戶管理員）", () -> {
             Payload p = client.request(Protocol.MSG_TENANT_LIST_LOCAL, Payload.create());
             showLines(out, p, Operations.F_LINE);
         });
-        Button grant = action("授予租戶（ADMIN）", () -> {
+        Button grant = action("授予租戶（租戶管理員）", () -> {
             client.request(Protocol.MSG_TENANT_GRANT, Payload.create()
                     .putString(Operations.F_TENANT_LOCAL_ID, form.text("tenantId"))
                     .putString(Operations.F_NOTE, form.text("note")));
             showText(out, "租戶已授予: " + form.text("tenantId"));
         });
-        Button revoke = action("撤銷租戶（ADMIN）", () -> {
+        Button revoke = action("撤銷租戶（租戶管理員）", () -> {
             client.request(Protocol.MSG_TENANT_REVOKE, Payload.create()
                     .putString(Operations.F_TENANT_LOCAL_ID, form.text("tenantId")));
             showText(out, "租戶已撤銷: " + form.text("tenantId"));
         });
-        Button grantUser = action("授予使用者（ADMIN）", () -> {
+        Button grantUser = action("授予使用者（租戶管理員）", () -> {
             client.request(Protocol.MSG_TENANT_GRANT_USER, Payload.create()
                     .putString(Protocol.F_USERNAME, form.text("username"))
                     .putString(Operations.F_TENANT_LOCAL_ID, form.text("tenantId"))
                     .putBool(Operations.F_ENABLED, true));
             showText(out, "使用者已授予租戶");
         });
-        Button revokeUser = action("撤銷使用者（ADMIN）", () -> {
+        Button revokeUser = action("撤銷使用者（租戶管理員）", () -> {
             client.request(Protocol.MSG_TENANT_GRANT_USER, Payload.create()
                     .putString(Protocol.F_USERNAME, form.text("username"))
                     .putString(Operations.F_TENANT_LOCAL_ID, form.text("tenantId"))

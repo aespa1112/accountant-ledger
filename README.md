@@ -304,7 +304,7 @@ BI 批（不升 schema）：run-*.sh +x 自癒（腳本內 chmod＋CI 檢查 ste
 彙總報表（單科目期初／借貸合計／期末本期上期對照＋增減，
 CSV／xlsx 與 UI 按鈕，逐筆明細不跨期對照）；
 BJ 批（不升 schema）：用量法批次輸入 UI（多列貼上、整批同一交易、
-任一列失敗整批不寫入）；tenant_alpha／beta 殘留 ADMIN 一鍵清理
+任一列失敗整批不寫入）；tenant_alpha／beta 殘留租戶管理員一鍵清理（BM 前為 ADMIN）
 （停用租戶與個人授權＋tenant_auth_audit，不刪列、不動帳套檔）；
 windows-visual harness 擴充附註編輯器與簽名預覽截圖
 （FileChooser 原生對話框不開啟、僅記錄觸發按鈕，實機未驗）；
@@ -318,6 +318,29 @@ run.bat Maven fallback 路徑改 %USERPROFILE% 通用寫法並以 call
 同批新增 docs/user-manual.md 使用手冊（Windows 桌面單機版，
 定位聲明／安裝啟動／第一次登入／角色職責分離／日常記帳／報表／
 稅務匯出 INTERNAL_ESTIMATE_ONLY／備份還原／FAQ，README 頂部連結）；
+BL 批（不升 schema）：登入畫面示範帳號清單改為僅
+LEDGER_ENV=DEMO／TEST 顯示，正式模式隱藏並收起版面空間
+（2026-12-30 實機：正式模式只種入 admin，畫面照列 amy/bob 等
+示範帳號誤導使用者登入不存在帳號）；SessionContext
+shouldShowDemoAccounts 判斷＋BatchBlTest 把關，手冊同步；
+同批修管理畫面兩處：新增人員密碼提示改「至少 8 字元，含字母
+與數字」（原誤寫至少 4 字元，與 AuthService 規則不符）、狀態
+訊息改雙標籤同步（新增人員按鈕旁＋底部租戶區），成敗就近可見
+不必捲動，成功訊息不再被重新整理覆蓋；主視窗（1180x800）與
+管理畫面（760x780）尺寸改配合主螢幕可視範圍 95% 上限並置中
+（WindowSizing，顯示縮放下不再右側裁切），期間分頁長說明標籤
+maxWidth 統一 320 窄視窗內換行；
+BM 批（schema v18）：三層管理員分離——系統管理員（SYSTEM_ADMIN，
+系統server 身分，僅租戶狀態／工作站併發上限／更新推送，不接觸
+會計資料與人員）、租戶管理員（TENANT_ADMIN，個人授權／工作站
+清單／強制登出，上限唯讀）、會計管理員（ACCOUNTING_ADMIN，舊
+ADMIN 遷移，人員與會計設定）；互不能建立對方、會計管理員不得
+停用／重設租戶管理員，首位租戶管理員僅本機 bootstrap 建立
+（客戶伺服器主機須節點 token／桌面單機本機，僅尚無租戶管理員時
+允許）；工作站上限存系統server（預設 0＝不限）、經心跳下發
+客戶伺服器唯讀快取（tenant_auth.db＋帳套 v18 鏡像表），登入達
+上限拒絕新連線不踢既有、調降僅擋新登入，桌面單機不執行；
+上限變更與超限拒絕皆寫審計，BatchBmTest 把關；
 但本系統 **仍不構成** 可交付執業會計師或
 記帳士對外申報使用的完整合規產品。對外申報、報稅仍須經財政部官方平台
 與專業人員覆核。
@@ -327,7 +350,7 @@ run.bat Maven fallback 路徑改 %USERPROFILE% 通用寫法並以 call
 - 參考規範：《商業會計法》、《商業會計處理準則》、《企業會計準則公報（EAS）》、《商業使用電子方式處理會計資料辦法》
 - **不適用**：公開發行公司應採用之金管會認可 IFRSs
 
-### 已實作（schema v17，見下方「已實作清單」）
+### 已實作（schema v18，見下方「已實作清單」）
 - 營業稅 5%（營業稅法第 10 條）：銷貨／進貨含稅拆分、進項／銷項稅額科目、
   應納稅額計算；銷貨收入絕對不以含稅總額入帳。稅額以**元**為單位進位
   （HALF_UP 至元，例：含稅 1,000 → 稅額 48、淨額 952），入帳時再轉為分；
@@ -489,13 +512,14 @@ run.bat Maven fallback 路徑改 %USERPROFILE% 通用寫法並以 call
   既有 `data/<租戶>.db` 舊庫仍可經 legacy bridge 開啟；`:memory:` 僅供測試。
   兩層授權（v8）：開啟租戶庫除租戶 ACL 外，另須目前使用者持有
   `user_tenants` 個人授權（兩者缺一即拒絕，fail-closed）；個人授權僅
-  ADMIN 可核發／撤銷（`grantUser`／`revokeUser`，職責分離：ADMIN 僅限
-  人員／租戶管理，ADMIN 本人開啟租戶庫亦須持有個人授權，不另設例外）。
+  租戶管理員可核發／撤銷（`grantUser`／`revokeUser`，BM 職責分離：
+  租戶管理員僅限租戶授權、會計管理員僅限人員，管理員本人開啟租戶庫
+  亦須持有個人授權，不另設例外）。
   未登入且無測試身分者一律拒絕開啟租戶庫。全新授權庫種子僅 demo 與
   client_a；tenant_alpha／tenant_beta 測試租戶 Q 批起不再入正式種子
-  （新租戶由 ADMIN 明確註冊／授權），既有授權庫已種入的 alpha／beta
+  （新租戶由租戶管理員明確註冊／授權），既有授權庫已種入的 alpha／beta
   列不自動刪除（無法區分種子列與合法授權同名租戶），確認不用時由
-  ADMIN 以 revoke 停用。
+  租戶管理員以 revoke 停用。
 - Session 與撤銷（schema v7）：`SessionContext` 為 ThreadLocal，
   登入由 `AuthService` 建立 Session；管理員停用帳號時立即跨執行緒撤銷
   該帳號全部 Session（世代＋1），被撤銷的執行緒後續操作一律拒絕，
