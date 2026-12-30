@@ -89,3 +89,5 @@ CI package job 逐 jar 驗證不含禁止套件。程式路徑邊界如下：工
 與網路區隔補強（例如工作站機器不放置帳套 DB 與 keystore）。
 
 > Batch BI：快照推送不保留 `run-*.sh` 執行權限（遠端 644）。首次請以 `sh run-<unit>.sh` 啟動，腳本會自癒同目錄 `run-*.sh` 的 +x，之後可直接 `./run-<unit>.sh`；CI 亦有 chmod 自癒與語法檢查 step。
+
+> Batch BK：六支 `.bat`（`run.bat`＋五單元）為純 ASCII＋CRLF，`.gitattributes` 鎖定 `*.bat eol=crlf`／`*.sh eol=lf`。cmd.exe 會誤解析 UTF-8 中文／LF-only 的 batch 檔（2026-12-30 實機：GitHub ZIP 的 `run.bat` 殘段被當命令執行）；編輯 `.bat` 時勿加入非 ASCII 字元或改成 LF 換行，`BatchBkTest` 會把關。啟動失敗時腳本 `pause` 留住錯誤畫面。
