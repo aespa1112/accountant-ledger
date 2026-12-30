@@ -196,7 +196,8 @@ jobs:
             '03-workstation-main.png', '04-customer-admin-login.png',
             '05-customer-admin-main.png', '06-customer-admin-system-link.png',
             '07-system-admin-login.png', '08-system-admin-main.png',
-            '09-voucher-pdf-edge.png', 'voucher-sample.pdf',
+            '09-voucher-pdf-edge.png', '10-note-editor.png',
+          '11-signature-preview.png', 'voucher-sample.pdf',
             'diagnostics.txt', 'runner-diagnostics.txt', 'edge-diagnostics.txt')
           $missing = $expected | Where-Object {
             -not (Test-Path "windows-visual-out/$_") -or

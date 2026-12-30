@@ -102,6 +102,14 @@ public final class TenantSecurityService {
                         "  granted_at TEXT NOT NULL DEFAULT (datetime('now'))," +
                         "  PRIMARY KEY (username, tenant_id)" +
                         ")");
+                st.execute(
+                        "CREATE TABLE IF NOT EXISTS tenant_auth_audit (" +
+                        "  id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                        "  action TEXT NOT NULL," +
+                        "  detail TEXT NOT NULL," +
+                        "  operator TEXT NOT NULL," +
+                        "  created_at TEXT NOT NULL DEFAULT (datetime('now'))" +
+                        ")");
                 try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM tenant_acl")) {
                     if (rs.next() && rs.getInt(1) == 0) {
                         // Q 批：僅種 demo / client_a；tenant_alpha / tenant_beta
@@ -520,6 +528,64 @@ public final class TenantSecurityService {
         healthy.set(false);
     }
 
+    /** alpha／beta 殘留清理結果（BJ 批）：停用的租戶列數與個人授權列數。 */
+    public record LegacyTenantCleanupResult(int tenantsDisabled, int userGrantsDisabled) {
+    }
+
+    /**
+     * 一鍵清理舊種子測試租戶殘留（BJ 批）：僅 ADMIN，停用 tenant_acl 中
+     * tenant_alpha／tenant_beta 列（enabled=0）及其全部 user_tenants 個人
+     * 授權，並於 tenant_auth_audit 寫入一列 audit（操作者＋停用列數）。
+     * 不刪除任何列、不動帳套資料檔；日後如需恢復，ADMIN 以 registerTenant
+     * 重新啟用並逐一核發個人授權。冪等：無殘留時回傳 0／0 且仍寫 audit。
+     * 其他租戶（含 demo／client_a 與合法註冊租戶）完全不受影響。
+     */
+    public static synchronized LegacyTenantCleanupResult cleanupLegacyTestTenants(String operator) {
+        String normOp = requireAdminOperator(operator);
+        if (!isHealthy()) {
+            throw new SecurityException("Cannot cleanup legacy tenants: auth system unhealthy");
+        }
+        try (Connection conn = DbManager.openAuxiliaryLease(AUTH_DB_PATH, DbManager.LeaseKind.TENANT_AUTH)) {
+            boolean originAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try (Statement st = conn.createStatement()) {
+                st.execute("CREATE TABLE IF NOT EXISTS tenant_auth_audit ("
+                        + "id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, "
+                        + "detail TEXT NOT NULL, operator TEXT NOT NULL, "
+                        + "created_at TEXT NOT NULL DEFAULT (datetime('now')))");
+                int tenants;
+                int grants;
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "UPDATE tenant_acl SET enabled = 0 WHERE tenant_id IN ('tenant_alpha','tenant_beta')"
+                                + " AND enabled = 1")) {
+                    tenants = ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "UPDATE user_tenants SET enabled = 0"
+                                + " WHERE tenant_id IN ('tenant_alpha','tenant_beta') AND enabled = 1")) {
+                    grants = ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO tenant_auth_audit(action, detail, operator) VALUES (?,?,?)")) {
+                    ps.setString(1, "CLEANUP_LEGACY_TEST_TENANTS");
+                    ps.setString(2, "tenantsDisabled=" + tenants + " userGrantsDisabled=" + grants);
+                    ps.setString(3, normOp);
+                    ps.executeUpdate();
+                }
+                conn.commit();
+                memoryAllowList.remove("tenant_alpha");
+                memoryAllowList.remove("tenant_beta");
+                return new LegacyTenantCleanupResult(tenants, grants);
+            } catch (SQLException e) {
+                conn.rollback();
+                throw new SecurityException("Failed to cleanup legacy tenants: " + e.getMessage(), e);
+            } finally {
+                conn.setAutoCommit(originAutoCommit);
+            }
+        } catch (SQLException e) {
+            throw new SecurityException("Failed to cleanup legacy tenants: " + e.getMessage(), e);
+        }
+    }
     public static void resetForTest() {
         initialized.set(false);
         healthy.set(false);

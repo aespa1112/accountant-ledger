@@ -79,6 +79,7 @@
         <Button text="撤銷個人授權" onAction="#onRevokeTenantUser" styleClass="button-warning"/>
         <Button text="查詢使用者授權" onAction="#onListUserTenants" styleClass="button-secondary"/>
         <Button text="列出全部" onAction="#onListAllTenantGrants" styleClass="button-secondary"/>
+        <Button text="清理 alpha/beta 殘留" onAction="#onCleanupLegacyTenants" styleClass="button-warning"/>
     </HBox>
 
     <ListView fx:id="tenantGrantList" prefHeight="150"/>

@@ -245,6 +245,20 @@ public class AdminController {
         }
     }
 
+    /** 一鍵清理舊種子 tenant_alpha／beta 殘留（BJ 批，僅 ADMIN、寫 audit）。 */
+    @FXML
+    public void onCleanupLegacyTenants() {
+        try {
+            TenantSecurityService.LegacyTenantCleanupResult r =
+                    TenantSecurityService.cleanupLegacyTestTenants(SessionContext.getUser());
+            showTenantSuccess("已清理 alpha/beta 殘留：停用租戶 " + r.tenantsDisabled()
+                    + " 列、個人授權 " + r.userGrantsDisabled() + " 列（audit 已寫入）");
+            onListAllTenantGrants();
+        } catch (Exception e) {
+            showError("清理 alpha/beta 殘留失敗：" + e.getMessage());
+        }
+    }
+
     private void showTenantSuccess(String msg) {
         msgLabel.setText(msg);
         msgLabel.setStyle("-fx-text-fill: #86efac;");

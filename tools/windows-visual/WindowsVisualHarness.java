@@ -108,6 +108,7 @@ public class WindowsVisualHarness extends Application {
         log("headerFont.chosen=" + HeaderFont.choose(families).orElse("(none)"));
 
         steps.add(this::desktopMain);
+        steps.add(this::desktopDetail);
         steps.add(() -> remoteApp(new RemoteWorkstationApp(), "02-workstation-login",
                 "03-workstation-main", customerPort, "visual_checker", "Visual123",
                 "遠端工作站 —", null));
@@ -202,6 +203,89 @@ public class WindowsVisualHarness extends Application {
             stage.close();
             next();
         }
+    }
+
+    /**
+     * BJ 批：桌面附註動態欄位編輯器與簽名預覽截圖。
+     * 報表分頁切到「財務報表附註」子分頁截 10-note-editor；系統設定分頁
+     * 截 11-signature-preview（簽名預覽 ImageView 呈現區）。
+     * FileChooser／DirectoryChooser 為原生對話框，harness 不開啟（會阻塞
+     * 且非 JavaFX Scene 無法 snapshot），僅記錄觸發按鈕存在與數量，
+     * 原生對話框呈現仍屬實機未驗、明示揭露。
+     */
+    private void desktopDetail() {
+        Stage stage = new Stage();
+        try {
+            SessionContext.enableTestIdentityProvider("Amy");
+            HeaderFont.install(stage);
+            Parent root = new FXMLLoader(getClass().getResource("/fxml/main.fxml")).load();
+            stage.setScene(new Scene(root, 1180, 800));
+            stage.setTitle("桌面附註／簽名（視覺驗證）");
+            stage.show();
+            delay(1200, () -> {
+                try {
+                    TabPane mainTabs = (TabPane) root.lookup(".tab-pane");
+                    selectTab(mainTabs, "帳簿與財務報表");
+                    delay(600, () -> {
+                        try {
+                            boolean noteFound = false;
+                            for (Node n : root.lookupAll(".tab-pane")) {
+                                if (n instanceof TabPane tp && tp != mainTabs
+                                        && selectTab(tp, "財務報表附註")) {
+                                    noteFound = true;
+                                }
+                            }
+                            log("desktopDetail.noteTabFound=" + noteFound);
+                            delay(600, () -> {
+                                snap(stage, "10-note-editor");
+                                selectTab(mainTabs, "系統設定");
+                                delay(600, () -> {
+                                    Node preview = root.lookup("#signatureImagePreview");
+                                    log("desktopDetail.signaturePreviewPresent=" + (preview != null));
+                                    long chooserButtons = root.lookupAll(".button").stream()
+                                            .filter(n -> n instanceof Button b
+                                                    && (b.getText().contains("匯出")
+                                                    || b.getText().contains("匯入")))
+                                            .count();
+                                    log("desktopDetail.fileChooserTriggerButtons=" + chooserButtons
+                                            + " (native dialog not opened, unverified)");
+                                    snap(stage, "11-signature-preview");
+                                    stage.close();
+                                    SessionContext.clear();
+                                    next();
+                                });
+                            });
+                        } catch (Throwable t) {
+                            fail("10-note-editor", t);
+                            stage.close();
+                            next();
+                        }
+                    });
+                } catch (Throwable t) {
+                    fail("desktopDetail", t);
+                    stage.close();
+                    next();
+                }
+            });
+        } catch (Throwable t) {
+            fail("desktopDetail", t);
+            stage.close();
+            next();
+        }
+    }
+
+    /** 依分頁文字選取分頁；找到回傳 true。 */
+    private static boolean selectTab(TabPane tabs, String text) {
+        if (tabs == null) {
+            return false;
+        }
+        for (javafx.scene.control.Tab tab : tabs.getTabs()) {
+            if (text.equals(tab.getText())) {
+                tabs.getSelectionModel().select(tab);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 遠端類 App：截登入畫面 → 填表登入 → 等主畫面 → 截圖 → 選做額外分頁。 */
